@@ -233,8 +233,8 @@ function DisputeList({ isAdmin, onSelect, onCreate, showCreate, onCloseCreate }:
                 </div>
             </div>
 
-            {/* KPI Cards */}
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {/* KPI Cards (4 Focused Metrics) */}
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                 <KpiCard
                     label="Total Disputes"
                     value={counts.total}
@@ -263,15 +263,6 @@ function DisputeList({ isAdmin, onSelect, onCreate, showCreate, onCloseCreate }:
                     onClick={() => setSelectedStatusFilter(selectedStatusFilter === 'under_review' ? '' : 'under_review')}
                 />
                 <KpiCard
-                    label="Urgent Priority"
-                    value={counts.urgent}
-                    subtext="Escalated high-impact cases"
-                    icon={AlertTriangle}
-                    tone="red"
-                    active={selectedStatusFilter === 'urgent'}
-                    onClick={() => setSelectedStatusFilter(selectedStatusFilter === 'urgent' ? '' : 'urgent')}
-                />
-                <KpiCard
                     label="Resolved"
                     value={counts.resolved}
                     subtext="Successfully closed disputes"
@@ -282,76 +273,71 @@ function DisputeList({ isAdmin, onSelect, onCreate, showCreate, onCloseCreate }:
                 />
             </div>
 
-            {/* ── Search + Filter + View Toggle Toolbar ── */}
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-sm">
-                <ResponsiveFilterBar
-                    activeFilterCount={(searchQuery ? 1 : 0) + (selectedCategoryFilter ? 1 : 0) + (selectedStatusFilter ? 1 : 0)}
-                    searchInput={
-                        <div className="relative w-full">
-                            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={e => setSearchQuery(e.target.value)}
-                                placeholder="Search dispute #, PO #, party name..."
-                                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/50 pl-10 pr-4 text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition-all focus:border-[#12335f] focus:bg-white focus:ring-2 focus:ring-[#12335f]/10 shadow-inner"
-                            />
-                        </div>
-                    }
-                    filters={
-                        <>
-                            <div className="w-full sm:w-auto sm:min-w-[150px]">
-                                <select
-                                    value={selectedCategoryFilter}
-                                    onChange={e => setSelectedCategoryFilter(e.target.value)}
-                                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 transition-colors shadow-xs cursor-pointer"
-                                >
-                                    <option value="">All Categories</option>
-                                    <option value="PAYMENT_NOT_RELEASED">Payment Not Released</option>
-                                    <option value="QUALITY_DEFECT">Quality Defect</option>
-                                    <option value="SHORT_DELIVERY">Short Delivery</option>
-                                    <option value="LATE_DELIVERY">Late Delivery</option>
-                                    <option value="SPECIFICATION_MISMATCH">Specification Mismatch</option>
-                                    <option value="INVOICE_DISPUTE">Invoice Dispute</option>
-                                    <option value="OTHER">Other</option>
-                                </select>
-                            </div>
+            {/* ── Single-Row Search & Filter Bar (Mobile-Friendly) ── */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xs">
+                <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+                    <div className="relative flex-1 min-w-0">
+                        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder="Search dispute #, PO #, party name..."
+                            aria-label="Search disputes"
+                            className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-4 text-xs font-semibold text-slate-800 placeholder-slate-400 outline-none transition-all focus:border-[#12335f] focus:bg-white focus:ring-2 focus:ring-[#12335f]/10"
+                        />
+                    </div>
 
-                            <div className="w-full sm:w-auto sm:min-w-[140px]">
-                                <select
-                                    value={selectedStatusFilter}
-                                    onChange={e => setSelectedStatusFilter(e.target.value)}
-                                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 transition-colors shadow-xs cursor-pointer"
-                                >
-                                    <option value="">All Statuses</option>
-                                    <option value="open">Open</option>
-                                    <option value="under_review">Under Review</option>
-                                    <option value="clarification_requested">Clarification Requested</option>
-                                    <option value="responded">Responded</option>
-                                    <option value="escalated">Escalated</option>
-                                    <option value="resolved">Resolved</option>
-                                    <option value="rejected">Rejected</option>
-                                    <option value="closed">Closed</option>
-                                </select>
-                            </div>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:shrink-0">
+                        <select
+                            value={selectedCategoryFilter}
+                            onChange={e => setSelectedCategoryFilter(e.target.value)}
+                            aria-label="Filter by category"
+                            className="h-10 w-full sm:w-44 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 transition-colors cursor-pointer"
+                        >
+                            <option value="">All Categories</option>
+                            <option value="PAYMENT_NOT_RELEASED">Payment Not Released</option>
+                            <option value="QUALITY_DEFECT">Quality Defect</option>
+                            <option value="SHORT_DELIVERY">Short Delivery</option>
+                            <option value="LATE_DELIVERY">Late Delivery</option>
+                            <option value="SPECIFICATION_MISMATCH">Specification Mismatch</option>
+                            <option value="INVOICE_DISPUTE">Invoice Dispute</option>
+                            <option value="OTHER">Other</option>
+                        </select>
 
-                            {(searchQuery || selectedCategoryFilter || selectedStatusFilter) && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setSearchQuery('');
-                                        setSelectedCategoryFilter('');
-                                        setSelectedStatusFilter('');
-                                    }}
-                                    className="h-10 rounded-xl border-rose-200 bg-rose-50/60 text-xs font-extrabold text-rose-700 hover:bg-rose-100 min-w-[80px]"
-                                >
-                                    Reset
-                                </Button>
-                            )}
-                        </>
-                    }
-                />
+                        <select
+                            value={selectedStatusFilter}
+                            onChange={e => setSelectedStatusFilter(e.target.value)}
+                            aria-label="Filter by status"
+                            className="h-10 w-full sm:w-40 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 transition-colors cursor-pointer"
+                        >
+                            <option value="">All Statuses</option>
+                            <option value="open">Open</option>
+                            <option value="under_review">Under Review</option>
+                            <option value="clarification_requested">Clarification Requested</option>
+                            <option value="responded">Responded</option>
+                            <option value="escalated">Escalated</option>
+                            <option value="resolved">Resolved</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="closed">Closed</option>
+                        </select>
+
+                        {(searchQuery || selectedCategoryFilter || selectedStatusFilter) && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => {
+                                    setSearchQuery('');
+                                    setSelectedCategoryFilter('');
+                                    setSelectedStatusFilter('');
+                                }}
+                                className="col-span-2 sm:col-span-1 h-10 rounded-xl border-rose-200 bg-rose-50/60 px-3.5 text-xs font-extrabold text-rose-700 hover:bg-rose-100"
+                            >
+                                Reset
+                            </Button>
+                        )}
+                    </div>
+                </div>
             </div>
 
             {error ? <InlineError message={(error as Error).message} onRetry={() => refetch()} /> :

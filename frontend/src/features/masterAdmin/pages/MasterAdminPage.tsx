@@ -65,6 +65,7 @@ import { DataTable, ColumnDef } from '../../../components/ui/data-table';
 import { masterAdminApi } from '../masterAdminApi';
 import { AppealQueue } from '../../shared/AppealQueue';
 import AdminNoticeCircularModal from '../components/AdminNoticeCircularModal';
+import DemandSupplyReportPage from '../../reports/pages/DemandSupplyReportPage';
 
 type ApiPage<T> = { items: T[]; total: number; page: number; pageSize: number; summary?: Record<string, number> };
 type TabId = 'overview' | 'organizations' | 'branding' | 'users' | 'procurement' | 'marketplace' | 'payments' | 'features' | 'exports' | 'email' | 'audit' | 'settings' | 'security';
@@ -2324,6 +2325,7 @@ export default function MasterAdminPage() {
 
         {activeTab === 'exports' && (
           <section className="space-y-5">
+            <DemandSupplyReportPage embedded />
             <MetricStrip summary={reports} labels={[
               ['companies', 'Companies'],
               ['organizations', 'Organizations'],

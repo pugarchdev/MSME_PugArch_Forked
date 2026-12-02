@@ -58,6 +58,7 @@ import { procurementWorkflow } from '../services/workflow/procurement-workflow.s
 import { numberSeries, notifyWorkflowSoon } from '../services/workflow/workflow-common.js';
 import { statusTransitions, poStatusEnumFor, invoiceStatusEnumFor } from '../services/workflow/status-transition.service.js';
 import { tenderWorkflow } from '../services/workflow/tender-workflow.service.js';
+import { buildDemandSupplyReport, buildCategoryVolumeReport } from '../services/admin-demand-supply.service.js';
 import { fulfillmentWorkflow } from '../services/workflow/fulfillment-workflow.service.js';
 import { contractWorkflow } from '../services/workflow/contract-workflow.service.js';
 import { ratingWorkflow } from '../services/workflow/rating-workflow.service.js';
@@ -11841,7 +11842,7 @@ router.get('/admin/users', authenticate, authorizeAdmin, asyncRoute(async (req, 
     };
   });
 
-  ok(res, { records: mappedRecords, total, filters: query });
+  ok(res, { records: mappedRecords, total, filters: query }, 200, { unmaskForAdmin: true });
 }));
 
 router.put('/admin/users/:id/status', authenticate, authorizeAdmin, asyncRoute(async (req, res) => {
@@ -11866,7 +11867,7 @@ router.put('/admin/users/:id/status', authenticate, authorizeAdmin, asyncRoute(a
     data: { accountStatus: body.accountStatus }
   });
   await auditWrite(req, 'admin.user.status_updated', 'user', id, { accountStatus: body.accountStatus });
-  ok(res, updatedUser);
+  ok(res, updatedUser, 200, { unmaskForAdmin: true });
 }));
 
 router.put('/admin/users/:id', authenticate, authorizeAdmin, asyncRoute(async (req, res) => {
@@ -11915,7 +11916,7 @@ router.put('/admin/users/:id', authenticate, authorizeAdmin, asyncRoute(async (r
     }
   });
   await auditWrite(req, 'admin.user.updated', 'user', id, body);
-  ok(res, updated);
+  ok(res, updated, 200, { unmaskForAdmin: true });
 }));
 
 router.delete('/admin/users/:id', authenticate, authorizeAdmin, asyncRoute(async (req, res) => {
@@ -12252,20 +12253,54 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
   const detailsOnly = req.query.detailsOnly === 'true';
   const timeframe = (req.query.timeframe as string) || 'all';
   const role = (req.query.role as string) || 'all';
+  const customStartRaw = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+  const customEndRaw = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
 
   let startDate: Date | undefined;
-  if (timeframe === '7d') startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  let endDate: Date | undefined;
+  if (timeframe === 'custom' && customStartRaw) {
+    const parsedStart = new Date(`${customStartRaw}T00:00:00.000+05:30`);
+    if (!Number.isNaN(parsedStart.getTime())) startDate = parsedStart;
+    if (customEndRaw) {
+      const parsedEnd = new Date(`${customEndRaw}T23:59:59.999+05:30`);
+      if (!Number.isNaN(parsedEnd.getTime())) endDate = parsedEnd;
+    }
+  } else if (timeframe === '7d') startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   else if (timeframe === '30d') startDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   else if (timeframe === '90d') startDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
   else if (timeframe === '1y') startDate = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
 
   const globalWhere: any = {};
-  if (startDate) globalWhere.createdAt = { gte: startDate };
+  if (startDate || endDate) {
+    globalWhere.createdAt = {
+      ...(startDate ? { gte: startDate } : {}),
+      ...(endDate ? { lte: endDate } : {}),
+    };
+  }
 
   const userRoleWhere: any = {};
   if (role !== 'all') userRoleWhere.role = role;
 
   const pendingOnboardingStatuses = ['pending', 'pending_validation', 'manual_review_required', 'under_compliance_review', 'resubmission_required'];
+
+  const isShgUserBackend = (user: any) => {
+    if (!user) return false;
+    if (user.role === 'shg') return true;
+    if (user.role !== 'seller') return false;
+
+    const isShgBusinessType = (value: unknown) => {
+      const normalized = String(value || '').trim().toLowerCase();
+      return ['hershg', 'her_shg', 'shg', 'women shg', 'self help group', 'women_self_help_group', 'women_shg', 'women-shg', 'farmer_producer_group', 'farmer_shg', 'artisan_handicraft_shg', 'artisan_shg', 'dairy_cooperative_shg', 'dairy_shg', 'livelihood_shg', 'tribal_shg', 'youth_shg', 'other_shg'].includes(normalized);
+    };
+
+    return isShgBusinessType(user?.registrationDetails?.businessType)
+      || isShgBusinessType(user?.registrationDetails?.stakeholderCategory)
+      || isShgBusinessType(user?.registrationDetails?.shgType)
+      || isShgBusinessType(user?.sellerProfile?.organizationType)
+      || isShgBusinessType(user?.organization?.organizationType)
+      || isShgBusinessType(user?.organizationType)
+      || isShgBusinessType(user?.businessType);
+  };
 
   // 1. If detailsOnly is not true, we fetch the counts and KPIs (wrapped in cache)
   let totalNetwork = 0;
@@ -12285,8 +12320,9 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
   let topBuyers = 'N/A';
 
   if (!detailsOnly) {
+    const cacheScopeKey = timeframe === 'custom' ? `custom:${customStartRaw}:${customEndRaw}` : timeframe;
     const cachedKpis = await getOrSetCache(
-      redisKeys.cacheAdminKpiSummary(timeframe, role),
+      redisKeys.cacheAdminKpiSummary(cacheScopeKey, role),
       async () => {
         const countsPromise = Promise.all([
           db.user.count({ where: { ...globalWhere, ...userRoleWhere } }),
@@ -12302,7 +12338,7 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
         ]);
 
         const approvedSellersAndShgPromise = db.user.findMany({
-          where: { role: { in: ['seller', 'shg'] }, onboardingStatus: 'approved_for_procurement', ...globalWhere, ...userRoleWhere },
+          where: { role: { in: ['seller', 'shg'] }, onboardingStatus: 'approved_for_procurement', ...globalWhere },
           select: {
             id: true,
             role: true,
@@ -12415,30 +12451,11 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
 
         const [counts, aggregates, approvedUsers] = await Promise.all([countsPromise, aggregatesPromise, approvedSellersAndShgPromise]);
 
-        const isShgUserBackend = (user: any) => {
-          if (!user) return false;
-          if (user.role === 'shg') return true;
-          if (user.role !== 'seller') return false;
-          
-          const isShgBusinessType = (value: unknown) => {
-            const normalized = String(value || '').trim().toLowerCase();
-            return ['hershg', 'her_shg', 'shg', 'women shg', 'self help group', 'women_self_help_group', 'women_shg', 'women-shg', 'farmer_producer_group', 'farmer_shg', 'artisan_handicraft_shg', 'artisan_shg', 'dairy_cooperative_shg', 'dairy_shg', 'livelihood_shg', 'tribal_shg', 'youth_shg', 'other_shg'].includes(normalized);
-          };
-
-          return isShgBusinessType(user?.registrationDetails?.businessType)
-            || isShgBusinessType(user?.registrationDetails?.stakeholderCategory)
-            || isShgBusinessType(user?.registrationDetails?.shgType)
-            || isShgBusinessType(user?.sellerProfile?.organizationType)
-            || isShgBusinessType(user?.organization?.organizationType)
-            || isShgBusinessType(user?.organizationType)
-            || isShgBusinessType(user?.businessType);
-        };
-
-        const activeShg_val = approvedUsers.filter(isShgUserBackend).length;
-        const activeSellers_val = approvedUsers.filter((u: any) => u.role === 'seller' && !isShgUserBackend(u)).length;
+        const activeShg_val = (role === 'all' || role === 'shg') ? approvedUsers.filter(isShgUserBackend).length : 0;
+        const activeSellers_val = (role === 'all' || role === 'seller') ? approvedUsers.filter((u: any) => u.role === 'seller' && !isShgUserBackend(u)).length : 0;
+        const activeBuyers_val = (role === 'all' || role === 'buyer') ? counts[2] : 0;
 
         const totalNetwork_val = counts[0];
-        const activeBuyers_val = counts[2];
         const pendingApproval_val = counts[3];
         const tenders_val = counts[4];
         const bids_val = counts[5];
@@ -12522,6 +12539,9 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
   let settlementCompliance: any = {};
   let geographicLinkage: any = {};
   let entityClassification: any = {};
+  let onboardingPipeline: any = {};
+  let poStatusBreakdown: any[] = [];
+  let topBuyersList: any[] = [];
   let recentActivities: any[] = [];
   let shgStats: any = null;
 
@@ -12529,38 +12549,51 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
     const timeframe = String(req.query.timeframe || '30d').toLowerCase();
     const roleFilter = String(req.query.role || 'all').toLowerCase();
 
-    // Determine timeframe start date
-    const now = new Date();
-    let startDate = new Date();
+    // Determine timeframe start/end date for details
+    const now = endDate || new Date();
+    let detailStartDate = startDate ? new Date(startDate) : new Date();
     let intervalCount = 6;
     let intervalType: 'day' | 'week' | 'month' = 'month';
 
-    if (timeframe === '7d') {
-      startDate.setDate(now.getDate() - 7);
+    if (timeframe === 'custom' && startDate) {
+      const diffDays = Math.max(1, Math.ceil((now.getTime() - detailStartDate.getTime()) / (1000 * 60 * 60 * 24)));
+      if (diffDays <= 14) {
+        intervalCount = diffDays;
+        intervalType = 'day';
+      } else if (diffDays <= 60) {
+        intervalCount = Math.min(8, Math.ceil(diffDays / 7));
+        intervalType = 'week';
+      } else {
+        intervalCount = Math.min(12, Math.ceil(diffDays / 30));
+        intervalType = 'month';
+      }
+    } else if (timeframe === '7d') {
+      detailStartDate.setDate(now.getDate() - 7);
       intervalCount = 7;
       intervalType = 'day';
     } else if (timeframe === '30d') {
-      startDate.setDate(now.getDate() - 30);
+      detailStartDate.setDate(now.getDate() - 30);
       intervalCount = 5;
       intervalType = 'week';
     } else if (timeframe === '90d') {
-      startDate.setDate(now.getDate() - 90);
+      detailStartDate.setDate(now.getDate() - 90);
       intervalCount = 3;
       intervalType = 'month';
     } else if (timeframe === '1y') {
-      startDate.setFullYear(now.getFullYear() - 1);
+      detailStartDate.setFullYear(now.getFullYear() - 1);
       intervalCount = 12;
       intervalType = 'month';
     } else { // 'all'
-      startDate.setFullYear(now.getFullYear() - 2);
+      detailStartDate.setFullYear(now.getFullYear() - 2);
       intervalCount = 8;
       intervalType = 'month';
     }
+    const startDate_detail = detailStartDate;
 
     // A. User Growth calculation with role & timeframe awareness
     const userGrowthPromise = (async () => {
       try {
-        const userWhere: any = { createdAt: { gte: startDate } };
+        const userWhere: any = { createdAt: { gte: startDate_detail, ...(endDate ? { lte: endDate } : {}) } };
         if (roleFilter !== 'all') {
           userWhere.role = roleFilter;
         }
@@ -12655,7 +12688,7 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
     const transactionsPromise = (async () => {
       try {
         const recentPayments = await db.paymentTransaction.findMany({
-          where: { createdAt: { gte: startDate } },
+          where: { createdAt: { gte: startDate_detail, ...(endDate ? { lte: endDate } : {}) } },
           select: { createdAt: true, amount: true, status: true },
           orderBy: { createdAt: 'asc' }
         });
@@ -12734,6 +12767,7 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
     const clusterBreakdownPromise = (async () => {
       try {
         const items = await db.purchaseOrderItem.findMany({
+          where: (startDate || endDate) ? { purchaseOrder: globalWhere } : undefined,
           select: {
             totalAmount: true,
             itemName: true,
@@ -12889,31 +12923,131 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
       }
     })();
 
-    // G. Entity Classification (Pure DB Sourcing)
-    const entityClassificationPromise = (async () => {
+    // G. Verified Stakeholder Mix & Onboarding Pipeline (100% consistent with Hero KPIs)
+    const entityAndPipelinePromise = (async () => {
       try {
-        const [localMsmeCount, msmeCount, allSellersCount, shgCount, buyerCount] = await Promise.all([
-          db.sellerProfile.count({ where: { msmeType: 'LOCAL_MSME' } }).catch(() => 0),
-          db.sellerProfile.count({ where: { msmeType: 'MSME' } }).catch(() => 0),
-          db.user.count({ where: { role: 'seller' } }).catch(() => 0),
-          db.user.count({ where: { role: 'shg' } }).catch(() => 0),
-          db.user.count({ where: { role: 'buyer' } }).catch(() => 0)
-        ]);
+        const usersRaw = await db.user.findMany({
+          where: { role: { in: ['seller', 'buyer', 'shg'] }, ...globalWhere },
+          select: {
+            id: true,
+            role: true,
+            onboardingStatus: true,
+            registrationDetails: true,
+            sellerProfile: { select: { organizationType: true } },
+            shgProfile: { select: { id: true } },
+            organization: { select: { organizationType: true } }
+          }
+        });
 
-        const otherSuppliers = Math.max(0, allSellersCount - (localMsmeCount + msmeCount));
-        const total = (localMsmeCount + msmeCount + otherSuppliers + shgCount + buyerCount) || 1;
+        const users = usersRaw.filter((u: any) => {
+          if (roleFilter === 'all') return true;
+          const isShg = isShgUserBackend(u);
+          if (roleFilter === 'shg') return isShg;
+          if (roleFilter === 'seller') return u.role === 'seller' && !isShg;
+          if (roleFilter === 'buyer') return u.role === 'buyer';
+          return true;
+        });
 
-        const list = [
-          { name: 'Local MSMEs (District)', count: localMsmeCount, value: Math.round((localMsmeCount / total) * 100), fill: '#12335f' },
-          { name: 'MSME Enterprises', count: msmeCount, value: Math.round((msmeCount / total) * 100), fill: '#0284c7' },
-          { name: 'General Suppliers', count: otherSuppliers, value: Math.round((otherSuppliers / total) * 100), fill: '#10b981' },
-          { name: 'Women SHGs', count: shgCount, value: Math.round((shgCount / total) * 100), fill: '#8b5cf6' },
-          { name: 'Anchor Buyers & PSUs', count: buyerCount, value: Math.round((buyerCount / total) * 100), fill: '#f59e0b' }
+        let approvedSellers = 0;
+        let approvedBuyers = 0;
+        let approvedShgs = 0;
+
+        const pipeline = {
+          sellers: { approved: 0, pending: 0, actionRequired: 0 },
+          buyers: { approved: 0, pending: 0, actionRequired: 0 },
+          shgs: { approved: 0, pending: 0, actionRequired: 0 },
+        };
+
+        for (const u of users) {
+          const isShg = isShgUserBackend(u);
+          const bucket = isShg ? pipeline.shgs : u.role === 'buyer' ? pipeline.buyers : pipeline.sellers;
+          const st = String(u.onboardingStatus || 'pending').toLowerCase();
+
+          if (st === 'approved_for_procurement') {
+            bucket.approved++;
+            if (isShg) approvedShgs++;
+            else if (u.role === 'buyer') approvedBuyers++;
+            else approvedSellers++;
+          } else if (st === 'rejected' || st === 'resubmission_required' || st === 'suspended') {
+            bucket.actionRequired++;
+          } else {
+            bucket.pending++;
+          }
+        }
+
+        const totalVerified = (approvedSellers + approvedBuyers + approvedShgs) || 1;
+        const verifiedMix = [
+          { name: 'Verified MSME Sellers', count: approvedSellers, value: Math.round((approvedSellers / totalVerified) * 100), fill: '#10b981' },
+          { name: 'Verified Anchor Buyers', count: approvedBuyers, value: Math.round((approvedBuyers / totalVerified) * 100), fill: '#12335f' },
+          { name: 'Verified Women SHGs', count: approvedShgs, value: Math.round((approvedShgs / totalVerified) * 100), fill: '#8b5cf6' },
+        ].filter(item => item.count > 0);
+
+        const pipelineRows = [
+          { role: 'MSME Sellers', ...pipeline.sellers },
+          { role: 'Anchor Buyers', ...pipeline.buyers },
+          { role: 'Women SHGs', ...pipeline.shgs },
         ];
 
-        return list.filter(item => item.count > 0);
+        return {
+          verifiedMix,
+          onboardingPipeline: {
+            rows: pipelineRows,
+            totals: {
+              approved: approvedSellers + approvedBuyers + approvedShgs,
+              pending: pipeline.sellers.pending + pipeline.buyers.pending + pipeline.shgs.pending,
+              actionRequired: pipeline.sellers.actionRequired + pipeline.buyers.actionRequired + pipeline.shgs.actionRequired,
+            }
+          }
+        };
       } catch {
-        return [];
+        return { verifiedMix: [], onboardingPipeline: { rows: [], totals: { approved: 0, pending: 0, actionRequired: 0 } } };
+      }
+    })();
+
+    // G2. Purchase Order Status Breakdown & Top Anchor Buyers
+    const poAndBuyersPromise = (async () => {
+      try {
+        const pos = await db.purchaseOrder.findMany({
+          where: globalWhere,
+          select: {
+            id: true,
+            status: true,
+            amount: true,
+            buyerId: true,
+            buyer: { select: { name: true, organization: { select: { organizationName: true } } } }
+          }
+        });
+
+        const statusMap: Record<string, { count: number; value: number }> = {};
+        const buyerMap: Record<string, { name: string; orders: number; spend: number }> = {};
+
+        for (const po of pos) {
+          const st = String(po.status || 'unknown').replace(/_/g, ' ').toUpperCase();
+          if (!statusMap[st]) statusMap[st] = { count: 0, value: 0 };
+          statusMap[st].count++;
+          statusMap[st].value += Number(po.amount || 0);
+
+          if (po.buyerId) {
+            const bName = po.buyer?.organization?.organizationName || po.buyer?.name || `Buyer #${po.buyerId}`;
+            const key = String(po.buyerId);
+            if (!buyerMap[key]) buyerMap[key] = { name: bName, orders: 0, spend: 0 };
+            buyerMap[key].orders++;
+            buyerMap[key].spend += Number(po.amount || 0);
+          }
+        }
+
+        const poStatuses = Object.entries(statusMap)
+          .map(([status, d]) => ({ status, count: d.count, value: Math.round(d.value) }))
+          .sort((a, b) => b.count - a.count);
+
+        const topBuyers = Object.values(buyerMap)
+          .map(b => ({ ...b, spend: Math.round(b.spend) }))
+          .sort((a, b) => b.spend - a.spend)
+          .slice(0, 6);
+
+        return { poStatuses, topBuyers };
+      } catch {
+        return { poStatuses: [], topBuyers: [] };
       }
     })();
 
@@ -12921,7 +13055,8 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
     const recentActivitiesPromise = (async () => {
       try {
         const recentOrders = await db.purchaseOrder.findMany({
-          take: 5,
+          where: globalWhere,
+          take: 10,
           orderBy: { createdAt: 'desc' },
           include: {
             buyer: { select: { name: true } },
@@ -12944,20 +13079,31 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
       }
     })();
 
-    // I. Women SHG Linkage (Pure DB Sourcing)
+    // I. Women SHG Linkage (Pure DB Sourcing - consistent with isShgUserBackend)
     const shgStatsPromise = (async () => {
       try {
-        const [shgUsersCount, shgPos] = await Promise.all([
-          db.user.count({ where: { role: 'shg' } }).catch(() => 0),
+        const [shgCandidates, allPos] = await Promise.all([
+          db.user.findMany({
+            where: { role: { in: ['seller', 'shg'] }, onboardingStatus: 'approved_for_procurement' },
+            select: {
+              id: true,
+              role: true,
+              registrationDetails: true,
+              sellerProfile: { select: { organizationType: true } },
+              shgProfile: { select: { id: true } },
+              organization: { select: { organizationType: true } }
+            }
+          }).catch(() => []),
           db.purchaseOrder.findMany({
-            where: { seller: { role: 'shg' } },
-            select: { id: true, amount: true, title: true }
+            select: { id: true, amount: true, sellerId: true }
           }).catch(() => [])
         ]);
 
+        const shgIds = new Set(shgCandidates.filter(isShgUserBackend).map((u: any) => u.id));
+        const shgPos = allPos.filter((po: any) => po.sellerId && shgIds.has(po.sellerId));
         const shgSpend = shgPos.reduce((sum: number, po: any) => sum + Number(po.amount || 0), 0);
         return {
-          collectivesCount: shgUsersCount,
+          collectivesCount: shgIds.size,
           ordersCount: shgPos.length,
           totalSpend: shgSpend,
           spendFormatted: `₹${Number(shgSpend).toLocaleString('en-IN')}`
@@ -12972,6 +13118,8 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
       }
     })();
 
+    let entityAndPipelineResult: any = {};
+    let poAndBuyersResult: any = {};
     [
       userGrowth,
       transactions,
@@ -12979,7 +13127,8 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
       procurementMethods,
       settlementCompliance,
       geographicLinkage,
-      entityClassification,
+      entityAndPipelineResult,
+      poAndBuyersResult,
       recentActivities,
       shgStats
     ] = await Promise.all([
@@ -12989,10 +13138,16 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
       procurementMethodsPromise,
       settlementCompliancePromise,
       geographicLinkagePromise,
-      entityClassificationPromise,
+      entityAndPipelinePromise,
+      poAndBuyersPromise,
       recentActivitiesPromise,
       shgStatsPromise
     ]);
+
+    entityClassification = entityAndPipelineResult?.verifiedMix || [];
+    onboardingPipeline = entityAndPipelineResult?.onboardingPipeline || {};
+    poStatusBreakdown = poAndBuyersResult?.poStatuses || [];
+    topBuyersList = poAndBuyersResult?.topBuyers || [];
 
     if (detailsOnly) {
       return ok(res, {
@@ -13003,6 +13158,9 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
         settlementCompliance,
         geographicLinkage,
         entityClassification,
+        onboardingPipeline,
+        poStatusBreakdown,
+        topBuyersList,
         recentActivities,
         shgStats
       });
@@ -13026,6 +13184,9 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
     settlementCompliance,
     geographicLinkage,
     entityClassification,
+    onboardingPipeline,
+    poStatusBreakdown,
+    topBuyersList,
     recentActivities,
     shgStats,
     avgOnboardingTime,
@@ -13033,6 +13194,225 @@ router.get('/admin/reports/summary', authenticate, authorizeAdmin, asyncRoute(as
     activeProcurementValue,
     tenderSuccessRate
   });
+}));
+
+router.get('/admin/reports/drilldown', authenticate, authorizeAdmin, asyncRoute(async (req, res) => {
+  res.locals.isScrutinyAdmin = true;
+  const type = String(req.query.type || '').trim();
+  const value = String(req.query.value || '').trim();
+  const timeframe = String(req.query.timeframe || 'all').toLowerCase();
+  const roleFilter = String(req.query.role || 'all').toLowerCase();
+  const customStartRaw = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+  const customEndRaw = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+
+  let startDate: Date | undefined;
+  let endDate: Date | undefined;
+  if (timeframe === 'custom' && customStartRaw) {
+    const parsedStart = new Date(`${customStartRaw}T00:00:00.000+05:30`);
+    if (!Number.isNaN(parsedStart.getTime())) startDate = parsedStart;
+    if (customEndRaw) {
+      const parsedEnd = new Date(`${customEndRaw}T23:59:59.999+05:30`);
+      if (!Number.isNaN(parsedEnd.getTime())) endDate = parsedEnd;
+    }
+  } else if (timeframe === '7d') startDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  else if (timeframe === '30d') startDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  else if (timeframe === '90d') startDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  else if (timeframe === '1y') startDate = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+
+  const dateWhere: any = {};
+  if (startDate || endDate) {
+    dateWhere.createdAt = {
+      ...(startDate ? { gte: startDate } : {}),
+      ...(endDate ? { lte: endDate } : {}),
+    };
+  }
+
+  const isShgUserDrill = (user: any) => {
+    if (!user) return false;
+    if (user.role === 'shg') return true;
+    if (user.role !== 'seller') return false;
+    const isShgBusinessType = (v: unknown) => {
+      const n = String(v || '').trim().toLowerCase();
+      return ['hershg', 'her_shg', 'shg', 'women shg', 'self help group', 'women_self_help_group', 'women_shg', 'women-shg', 'farmer_producer_group', 'farmer_shg', 'artisan_handicraft_shg', 'artisan_shg', 'dairy_cooperative_shg', 'dairy_shg', 'livelihood_shg', 'tribal_shg', 'youth_shg', 'other_shg'].includes(n);
+    };
+    return isShgBusinessType(user?.registrationDetails?.businessType)
+      || isShgBusinessType(user?.registrationDetails?.stakeholderCategory)
+      || isShgBusinessType(user?.registrationDetails?.shgType)
+      || isShgBusinessType(user?.sellerProfile?.organizationType)
+      || isShgBusinessType(user?.organization?.organizationType)
+      || isShgBusinessType(user?.organizationType)
+      || isShgBusinessType(user?.businessType);
+  };
+
+  if (type === 'geographic') {
+    const orgs = await db.organization.findMany({
+      select: {
+        id: true,
+        organizationName: true,
+        organizationType: true,
+        city: true,
+        district: true,
+        state: true,
+        createdAt: true,
+        users: {
+          take: 1,
+          select: { role: true, onboardingStatus: true }
+        }
+      },
+      orderBy: { organizationName: 'asc' }
+    });
+
+    const filtered = orgs.filter((o: any) => {
+      const isJsg = (o.district && /jharsuguda/i.test(o.district)) || (o.city && /jharsuguda/i.test(o.city));
+      const isOdisha = o.state && /odisha|orissa/i.test(o.state);
+      if (value.toLowerCase().includes('jharsuguda')) return isJsg;
+      if (value.toLowerCase().includes('odisha')) return !isJsg && isOdisha;
+      return !isJsg && !isOdisha;
+    });
+
+    return ok(res, {
+      title: `${value} Organizations`,
+      subtitle: `${filtered.length} registered organizations in ${value}`,
+      kind: 'organizations',
+      rows: filtered.map((o: any) => ({
+        id: o.id,
+        name: o.organizationName || `Organization #${o.id}`,
+        orgType: o.organizationType || o.users?.[0]?.role || 'Entity',
+        location: [o.city, o.district, o.state].filter(Boolean).join(', ') || '-',
+        status: o.users?.[0]?.onboardingStatus || 'registered',
+        createdAt: o.createdAt,
+      })),
+    }, 200, { unmaskForAdmin: true, unmaskEmails: true });
+  }
+
+  if (type === 'stakeholder' || type === 'onboarding' || type === 'shg') {
+    const usersRaw = await db.user.findMany({
+      where: { role: { in: ['seller', 'buyer', 'shg'] }, ...(type === 'shg' ? {} : dateWhere) },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        onboardingStatus: true,
+        createdAt: true,
+        registrationDetails: true,
+        sellerProfile: { select: { organizationType: true } },
+        shgProfile: { select: { id: true } },
+        organization: { select: { organizationName: true, organizationType: true, district: true, state: true } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    const valLower = value.toLowerCase();
+    const filtered = usersRaw.filter((u: any) => {
+      const isShg = isShgUserDrill(u);
+      if (roleFilter === 'shg' && !isShg) return false;
+      if (roleFilter === 'seller' && !(u.role === 'seller' && !isShg)) return false;
+      if (roleFilter === 'buyer' && u.role !== 'buyer') return false;
+
+      const st = String(u.onboardingStatus || 'pending').toLowerCase();
+      if (type === 'stakeholder' || type === 'shg') {
+        if (st !== 'approved_for_procurement') return false;
+      }
+      if (type === 'shg') return isShg;
+      if (valLower.includes('shg')) return isShg;
+      if (valLower.includes('buyer')) return u.role === 'buyer';
+      if (valLower.includes('seller')) return u.role === 'seller' && !isShg;
+      return true;
+    });
+
+    return ok(res, {
+      title: `${value} — Organizations & Stakeholders`,
+      subtitle: `${filtered.length} matching records`,
+      kind: 'stakeholders',
+      rows: filtered.map((u: any) => ({
+        id: u.id,
+        name: u.organization?.organizationName || u.name || `User #${u.id}`,
+        contactName: u.name || '-',
+        role: isShgUserDrill(u) ? 'Women SHG' : u.role === 'buyer' ? 'Anchor Buyer' : 'MSME Seller',
+        location: [u.organization?.district, u.organization?.state].filter(Boolean).join(', ') || '-',
+        status: String(u.onboardingStatus || 'pending').replace(/_/g, ' ').toUpperCase(),
+        createdAt: u.createdAt,
+      })),
+    }, 200, { unmaskForAdmin: true, unmaskEmails: true });
+  }
+
+  if (type === 'po_status' || type === 'buyer_spend') {
+    const pos = await db.purchaseOrder.findMany({
+      where: dateWhere,
+      include: {
+        buyer: { select: { name: true, organization: { select: { organizationName: true } } } },
+        seller: { select: { name: true, organization: { select: { organizationName: true } } } }
+      },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    const valNorm = value.toUpperCase();
+    const filtered = pos.filter((po: any) => {
+      if (type === 'po_status') {
+        return String(po.status || '').replace(/_/g, ' ').toUpperCase() === valNorm;
+      }
+      const bName = po.buyer?.organization?.organizationName || po.buyer?.name || '';
+      return bName.toLowerCase() === value.toLowerCase();
+    });
+
+    return ok(res, {
+      title: type === 'po_status' ? `Purchase Orders — ${value}` : `Purchase Orders — ${value}`,
+      subtitle: `${filtered.length} purchase orders`,
+      kind: 'orders',
+      rows: filtered.map((po: any) => ({
+        id: po.id,
+        title: po.title || `Purchase Order PO-${po.id}`,
+        buyer: po.buyer?.organization?.organizationName || po.buyer?.name || '-',
+        seller: po.seller?.organization?.organizationName || po.seller?.name || '-',
+        amount: Number(po.amount || 0),
+        status: String(po.status || '').replace(/_/g, ' ').toUpperCase(),
+        createdAt: po.createdAt,
+      })),
+    }, 200, { unmaskForAdmin: true, unmaskEmails: true });
+  }
+
+  if (type === 'category_spend') {
+    const items = await db.purchaseOrderItem.findMany({
+      where: (startDate || endDate) ? { purchaseOrder: dateWhere } : undefined,
+      include: {
+        product: { select: { category: { select: { name: true } } } },
+        purchaseOrder: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            createdAt: true,
+            buyer: { select: { name: true, organization: { select: { organizationName: true } } } },
+            seller: { select: { name: true, organization: { select: { organizationName: true } } } },
+          }
+        }
+      },
+      orderBy: { id: 'desc' }
+    });
+
+    const filtered = items.filter((it: any) => {
+      const catName = it.product?.category?.name || it.itemName || 'General Procurement';
+      return catName.toLowerCase() === value.toLowerCase();
+    });
+
+    return ok(res, {
+      title: `Category Orders — ${value}`,
+      subtitle: `${filtered.length} line items in ${value}`,
+      kind: 'orders',
+      rows: filtered.map((it: any) => ({
+        id: it.id,
+        title: `${it.itemName || value} (${it.purchaseOrder?.title || `PO-${it.purchaseOrderId}`})`,
+        buyer: it.purchaseOrder?.buyer?.organization?.organizationName || it.purchaseOrder?.buyer?.name || '-',
+        seller: it.purchaseOrder?.seller?.organization?.organizationName || it.purchaseOrder?.seller?.name || '-',
+        amount: Number(it.totalAmount || 0),
+        status: String(it.purchaseOrder?.status || 'ACTIVE').replace(/_/g, ' ').toUpperCase(),
+        createdAt: it.purchaseOrder?.createdAt || new Date(),
+      })),
+    }, 200, { unmaskForAdmin: true, unmaskEmails: true });
+  }
+
+  return ok(res, { title: 'Details', subtitle: '0 records', kind: 'organizations', rows: [] });
 }));
 
 router.get('/admin/reports/procurement', authenticate, authorizeAdmin, asyncRoute(async (_req, res) => {
@@ -13152,195 +13532,31 @@ router.get('/admin/reports/suppliers', authenticate, authorizeAdmin, asyncRoute(
   ok(res, { sellers, products, services, ratings });
 }));
 
-router.get('/admin/reports/category-volume', authenticate, authorizeAdmin, asyncRoute(async (_req, res) => {
-  const [categories, purchaseOrders, auctions] = await Promise.all([
-    db.category.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, slug: true },
-      orderBy: { name: 'asc' }
-    }),
-    db.purchaseOrder.findMany({
-      select: {
-        id: true,
-        poNumber: true,
-        amount: true,
-        totalValue: true,
-        status: true,
-        sourceType: true,
-        sourceId: true,
-        metadata: true,
-        tender: {
-          select: {
-            id: true,
-            category: true,
-            categoryId: true,
-            categoryRef: { select: { id: true, name: true } }
-          }
-        },
-        items: {
-          select: {
-            id: true,
-            itemName: true,
-            totalAmount: true,
-            product: {
-              select: {
-                id: true,
-                categoryId: true,
-                category: { select: { id: true, name: true } }
-              }
-            }
-          }
-        }
-      }
-    }),
-    db.auction.findMany({
-      select: {
-        id: true,
-        category: true
-      }
-    })
-  ]);
+router.get('/admin/reports/category-volume', authenticate, authorize('admin', 'master_admin'), asyncRoute(async (_req, res) => {
+  res.locals.isScrutinyAdmin = true;
+  const report = await buildCategoryVolumeReport();
+  ok(res, report, 200, { unmaskForAdmin: true, unmaskEmails: true });
+}));
 
-  const auctionCategoryMap = new Map<number, string>();
-  for (const auc of auctions) {
-    if (auc.id && auc.category) {
-      auctionCategoryMap.set(auc.id, auc.category);
-    }
-  }
+const demandSupplyQuerySchema = z.object({
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  category: z.string().trim().max(150).optional(),
+  status: z.enum(['all', 'live', 'expired', 'with_responses', 'no_responses']).optional(),
+});
 
-  const categoryNameMap = new Map<string, { id: number; name: string }>();
-  for (const cat of categories) {
-    categoryNameMap.set(cat.name.toLowerCase().trim(), { id: cat.id, name: cat.name });
-  }
-
-  const findCategory = (str?: string | null): { id: number | null; name: string } | null => {
-    if (!str || typeof str !== 'string') return null;
-    const cleanStr = str.toLowerCase().trim();
-    if (!cleanStr) return null;
-
-    if (categoryNameMap.has(cleanStr)) {
-      return categoryNameMap.get(cleanStr)!;
-    }
-
-    if (cleanStr.includes('it equipment') || cleanStr.includes('computer')) {
-      const match = categoryNameMap.get('it & computer equipment');
-      if (match) return match;
-    }
-    if (cleanStr.includes('office') || cleanStr.includes('stationery')) {
-      const match = categoryNameMap.get('office equipment & stationery');
-      if (match) return match;
-    }
-    if (cleanStr.includes('precision engineering') || cleanStr.includes('machinery & spares') || cleanStr.includes('industrial machinery')) {
-      const match = categoryNameMap.get('industrial machinery & spare parts') || categoryNameMap.get('mechanical & engineering');
-      if (match) return match;
-    }
-    if (cleanStr.includes('electrical')) {
-      const match = categoryNameMap.get('electrical & electronics');
-      if (match) return match;
-    }
-
-    for (const [key, cat] of categoryNameMap.entries()) {
-      if (cleanStr.includes(key) || key.includes(cleanStr)) {
-        return cat;
-      }
-    }
-
-    return null;
-  };
-
-  interface CategoryAggItem {
-    categoryId: number | null;
-    category: string;
-    transactionCount: number;
-    totalAmount: number;
-  }
-
-  const stats = new Map<string, CategoryAggItem>();
-
-  for (const po of purchaseOrders) {
-    const meta = (po.metadata || {}) as Record<string, any>;
-    let auctionCat: string | undefined;
-    const auctionId = meta.auctionId || (po.sourceType === 'auction' ? po.sourceId : null);
-    if (auctionId && auctionCategoryMap.has(Number(auctionId))) {
-      auctionCat = auctionCategoryMap.get(Number(auctionId));
-    }
-
-    if (po.items && po.items.length > 0) {
-      const poCatItems = new Map<string, { categoryId: number | null; name: string; amount: number }>();
-
-      for (const item of po.items) {
-        const resolved = (item.product?.category ? { id: item.product.category.id, name: item.product.category.name } : null) ||
-          findCategory(item.itemName) ||
-          findCategory(auctionCat) ||
-          (po.tender?.categoryRef ? { id: po.tender.categoryRef.id, name: po.tender.categoryRef.name } : null) ||
-          findCategory(po.tender?.category) ||
-          findCategory(meta.itemName);
-
-        const catName = resolved?.name || 'General / Uncategorized';
-        const catId = resolved?.id ?? null;
-        const itemAmt = Number(item.totalAmount) || (Number(po.amount) / po.items.length) || 0;
-
-        const current = poCatItems.get(catName) || { categoryId: catId, name: catName, amount: 0 };
-        current.amount += itemAmt;
-        poCatItems.set(catName, current);
-      }
-
-      for (const [catName, data] of poCatItems.entries()) {
-        const cur = stats.get(catName) || { categoryId: data.categoryId, category: catName, transactionCount: 0, totalAmount: 0 };
-        cur.transactionCount += 1;
-        cur.totalAmount += data.amount;
-        stats.set(catName, cur);
-      }
-    } else {
-      const resolved = findCategory(auctionCat) ||
-        (po.tender?.categoryRef ? { id: po.tender.categoryRef.id, name: po.tender.categoryRef.name } : null) ||
-        findCategory(po.tender?.category) ||
-        findCategory(meta.itemName);
-
-      const catName = resolved?.name || 'General / Uncategorized';
-      const catId = resolved?.id ?? null;
-      const poAmt = Number(po.amount) || Number(po.totalValue) || 0;
-
-      const cur = stats.get(catName) || { categoryId: catId, category: catName, transactionCount: 0, totalAmount: 0 };
-      cur.transactionCount += 1;
-      cur.totalAmount += poAmt;
-      stats.set(catName, cur);
-    }
-  }
-
-  const rawCategories = Array.from(stats.values());
-  const totalTransactions = rawCategories.reduce((sum, c) => sum + c.transactionCount, 0);
-  const totalTransactionValue = rawCategories.reduce((sum, c) => sum + c.totalAmount, 0);
-
-  const categoriesWithPercentages = rawCategories.map((c) => ({
-    ...c,
-    percentageTransactions: totalTransactions > 0 ? Number(((c.transactionCount / totalTransactions) * 100).toFixed(1)) : 0,
-    percentageValue: totalTransactionValue > 0 ? Number(((c.totalAmount / totalTransactionValue) * 100).toFixed(1)) : 0
-  })).sort((a, b) => b.transactionCount - a.transactionCount || b.totalAmount - a.totalAmount);
-
-  const topCategory = categoriesWithPercentages.length > 0
-    ? [...categoriesWithPercentages].sort((a, b) => b.totalAmount - a.totalAmount)[0].category
-    : 'None';
-
-  const highestVolume = categoriesWithPercentages.length > 0
-    ? Math.max(...categoriesWithPercentages.map(c => c.transactionCount))
-    : 0;
-
-  const averageTransactionValue = totalTransactions > 0
-    ? Math.round(totalTransactionValue / totalTransactions)
-    : 0;
-
-  const summary = {
-    totalCategories: categoriesWithPercentages.length,
-    totalCategoriesInSystem: categories.length,
-    totalTransactions,
-    totalTransactionValue,
-    averageTransactionValue,
-    topCategory,
-    highestTransactionVolume: highestVolume
-  };
-
-  ok(res, { summary, categories: categoriesWithPercentages });
+router.get('/admin/reports/demand-supply', authenticate, authorize('admin', 'master_admin'), asyncRoute(async (req, res) => {
+  res.locals.isScrutinyAdmin = true;
+  const parsed = parse(demandSupplyQuerySchema, req.query || {});
+  const startDate = parsed.startDate ? new Date(`${parsed.startDate}T00:00:00.000+05:30`) : undefined;
+  const endDate = parsed.endDate ? new Date(`${parsed.endDate}T23:59:59.999+05:30`) : undefined;
+  const report = await buildDemandSupplyReport({
+    startDate,
+    endDate,
+    category: parsed.category,
+    status: parsed.status,
+  });
+  ok(res, report, 200, { unmaskForAdmin: true, unmaskEmails: true });
 }));
 
 router.post('/admin/fraud-alerts', authenticate, authorizeAdmin, asyncRoute(async (req, res) => {

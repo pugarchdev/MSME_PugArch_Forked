@@ -84,6 +84,7 @@ const NotificationPrefsPage = lazy(() => import('./features/settings/pages/Notif
 const AadhaarKycPage = lazy(() => import('./features/kyc/AadhaarKycPage'));
 const RoleReportsPage = lazy(() => import('./features/reports/pages/RoleReportsPage'));
 const CategoryVolumeAnalysisPage = lazy(() => import('./features/reports/pages/CategoryVolumeAnalysisPage'));
+const DemandSupplyReportPage = lazy(() => import('./features/reports/pages/DemandSupplyReportPage'));
 const ProcurementReportPage = lazy(() => import('./features/reports/pages/ProcurementReportPage'));
 const PaymentsReportPage = lazy(() => import('./features/reports/pages/PaymentsReportPage'));
 const SuppliersReportPage = lazy(() => import('./features/reports/pages/SuppliersReportPage'));
@@ -268,6 +269,7 @@ export const routeLoaders: Record<string, () => Promise<unknown>> = {
   '/admin/rbac': () => import('./views/RbacPanel'),
   '/admin/records': () => import('./features/admin/pages/AdminRecordsPage'),
   '/admin/reports': () => import('./views/MISReports'),
+  '/admin/reports/demand-supply': () => import('./features/reports/pages/DemandSupplyReportPage'),
   '/messages': () => import('./features/messages/pages/MessagesPage'),
   '/org/team': () => import('./features/orgTeam/pages/TeamManagementPage'),
   '/approvals': () => import('./features/approvals/pages/ApprovalQueuePage'),
@@ -789,9 +791,17 @@ export default function App({
         return <Redirect to={pathname.replace(/^\/(?:buyer|seller|shg)\//i, '/admin/')} />;
       }
 
+      const isMasterAdminAllowedAdminRoute =
+        user.role === 'master_admin' && (
+          pathname === '/admin/disputes' ||
+          pathname.startsWith('/admin/disputes/') ||
+          pathname === '/admin/reports' ||
+          pathname.startsWith('/admin/reports/') ||
+          pathname.startsWith('/admin/analytics/')
+        );
       const roleRestricted =
         (pathname.startsWith('/master-admin') && user.role !== 'master_admin') ||
-        (pathname.startsWith('/admin') && user.role !== 'admin' && !(user.role === 'master_admin' && (pathname === '/admin/disputes' || pathname.startsWith('/admin/disputes/')))) ||
+        (pathname.startsWith('/admin') && user.role !== 'admin' && !isMasterAdminAllowedAdminRoute) ||
         (pathname.startsWith('/buyer/') && user.role !== 'buyer') ||
         (pathname.startsWith('/seller/') && !['seller', 'shg'].includes(user.role)) ||
         (pathname.startsWith('/shg/') && !isCurrentShg);
@@ -1276,8 +1286,9 @@ export default function App({
       const sp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') : null;
       return <AdminOperations section={(sp as any) || 'procurement'} />;
     }
-    if (pathname === '/admin/reports' && roleOk(user.role, ['admin'])) return <MISReports />;
-    if ((pathname === '/admin/analytics/category-volume' || pathname === '/admin/reports/category-volume') && roleOk(user.role, ['admin'])) return <CategoryVolumeAnalysisPage />;
+    if (pathname === '/admin/reports' && roleOk(user.role, ['admin', 'master_admin'])) return <MISReports />;
+    if ((pathname === '/admin/analytics/category-volume' || pathname === '/admin/reports/category-volume') && roleOk(user.role, ['admin', 'master_admin'])) return <CategoryVolumeAnalysisPage />;
+    if ((pathname === '/admin/reports/demand-supply' || pathname === '/admin/analytics/demand-supply') && roleOk(user.role, ['admin', 'master_admin'])) return <DemandSupplyReportPage />;
     if (pathname === '/admin/monthly-rankings' && roleOk(user.role, ['admin'])) return <MonthlyRankingsAdminPage />;
     if (pathname === '/roles-permissions') return <PermissionRouteGuard permission="team.role.manage"><RbacPanel /></PermissionRouteGuard>;
     if (pathname === '/admin/rbac' && roleOk(user.role, ['admin'])) return <RbacPanel />;

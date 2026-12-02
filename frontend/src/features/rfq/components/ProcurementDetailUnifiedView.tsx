@@ -11186,7 +11186,7 @@ export function ProcurementDetailUnifiedView(
       submissionStartDateFormatted: submissionStartDateFormatted,
       closingDateFormatted: closingDateFormatted,
       technicalDateFormatted: technicalDateFormatted,
-      submitButtonLabel: props.submitButtonLabel || defaultSubmitBtnLabel,
+      submitButtonLabel: props.submitButtonLabel || (isBuyerSide ? undefined : defaultSubmitBtnLabel),
       isReverseAuction: isReverseAuctionType || Boolean(linkedAuction),
       isDisqualified: isDisqualified
     });
@@ -14839,7 +14839,12 @@ export function ProcurementDetailUnifiedView(
                     <span>Award Offered (Awaiting Acceptance)</span>
                   </div>
                 )}
-                {primaryHighwayAction.isExecutable && primaryHighwayAction.type !== 'BUYER_ISSUE_CALL_OFF' && (
+                {primaryHighwayAction.isExecutable &&
+                  primaryHighwayAction.type !== 'BUYER_ISSUE_CALL_OFF' &&
+                  !(
+                    (userRoleStr === 'admin' || userRoleStr === 'master_admin') &&
+                    ['SELLER_SUBMIT_QUOTE', 'SELLER_JOIN_AUCTION', 'SELLER_ENTER_AUCTION'].includes(primaryHighwayAction.type)
+                  ) && (
                   <Button
                     type="button"
                     size="sm"

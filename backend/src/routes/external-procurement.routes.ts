@@ -291,6 +291,8 @@ const importExternalPoSchema = z.object({
   externalPoNumber: z.string().min(1, 'External PO number is required'),
   documentDate: z.string().optional(),
   title: z.string().min(1, 'Title / subject is required'),
+  categoryId: z.coerce.number().int().positive().optional(),
+  category: z.string().trim().max(150).optional(),
   sellerOrgId: z.number().int().positive('Supplier organization is required'),
   sellerUserId: z.number().int().positive().optional(),
   erpVendorCode: z.string().optional(),
@@ -386,6 +388,12 @@ router.post(
           erpVendorCode: payload.erpVendorCode || null,
           externalPdfFileId: payload.fileAssetId,
           claimStatus: 'CLAIMED',
+          metadata: (payload.category || payload.categoryId)
+            ? {
+                ...(payload.category ? { category: payload.category } : {}),
+                ...(payload.categoryId ? { categoryId: payload.categoryId } : {})
+              }
+            : undefined,
           extractionMetadata: payload.extractionMetadata ? payload.extractionMetadata : undefined,
           items: {
             create: payload.lineItems.map(item => ({

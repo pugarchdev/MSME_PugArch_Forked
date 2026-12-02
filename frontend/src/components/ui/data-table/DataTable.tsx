@@ -387,11 +387,11 @@ export function DataTable<T>({
                 <th
                   scope="col"
                   className={cn(
-                    "py-3.5 px-3 text-[11px] font-black uppercase tracking-wider text-slate-800 whitespace-nowrap min-w-[56px] select-none",
+                    "py-3 px-3 align-middle text-[11px] font-black uppercase tracking-wider text-slate-800 whitespace-nowrap min-w-[56px] select-none",
                     srNoWidth
                   )}
                 >
-                  {srNoHeader}
+                  <span className="inline-flex min-h-[28px] items-center">{srNoHeader}</span>
                 </th>
               )}
               {columns.map((col) => {
@@ -406,7 +406,7 @@ export function DataTable<T>({
                       align={col.align || 'left'}
                     />
                   ) : (
-                    <span>{col.header}</span>
+                    <span className="inline-flex min-h-[28px] items-center">{col.header}</span>
                   )
                 ) : (
                   col.header
@@ -417,7 +417,7 @@ export function DataTable<T>({
                     key={col.key}
                     scope="col"
                     className={cn(
-                      "py-3.5 px-3 text-[11px] font-black uppercase tracking-wider text-slate-800 whitespace-nowrap select-none",
+                      "py-3 px-3 align-middle text-[11px] font-black uppercase tracking-wider text-slate-800 whitespace-nowrap select-none",
                       col.width,
                       col.align === 'right' && 'text-right',
                       col.align === 'center' && 'text-center',

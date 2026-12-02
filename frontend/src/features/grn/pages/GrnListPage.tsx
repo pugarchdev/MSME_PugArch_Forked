@@ -83,7 +83,7 @@ function DateFilterPopover({
                 type="button"
                 ref={buttonRef}
                 variant="outline"
-                className={cn("h-9 shrink-0 whitespace-nowrap rounded-xl text-xs font-semibold transition-colors w-full px-2.5 shadow-2xs outline-none", 
+                className={cn("h-10 shrink-0 whitespace-nowrap rounded-xl text-xs font-semibold transition-colors w-full px-3 shadow-2xs outline-none", 
                     activeCount > 0 
                         ? "border-[#12335f] bg-[#12335f]/5 text-[#12335f] hover:bg-[#12335f]/10" 
                         : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10"
@@ -100,7 +100,7 @@ function DateFilterPopover({
                     role="dialog"
                     aria-modal="true"
                     aria-label="Date Filters"
-                    className="fixed z-[100] w-[340px] rounded-xl border border-slate-200 bg-white shadow-xl flex flex-col overflow-hidden text-left" 
+                    className="fixed z-[100] w-[min(340px,calc(100vw-24px))] rounded-xl border border-slate-200 bg-white shadow-xl flex flex-col overflow-hidden text-left" 
                     style={{ top: position.top, left: position.left }}
                 >
                     <div className="bg-slate-50 px-4 py-3 border-b border-slate-100 flex items-center justify-between">
@@ -426,6 +426,8 @@ export default function GrnListPage() {
             {/* Search + Filter + View Toggle Toolbar */}
             <div className={cn("rounded-[18px] border border-slate-200/90 bg-white p-3 shadow-sm", activeFilterCount > 0 ? "space-y-3" : "")}>
                 <ResponsiveFilterBar
+                    singleRowDesktop={true}
+                    searchWrapperClassName="flex-1 min-w-[180px]"
                     activeFilterCount={activeFilterCount}
                     searchInput={
                         <div className="relative w-full">
@@ -442,8 +444,8 @@ export default function GrnListPage() {
                     filters={
                         <>
                             {/* Status */}
-                            <div className="w-full">
-                                <select value={filter} onChange={e => { setFilter(e.target.value as any); setPage(1); }} className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
+                            <div className="w-full sm:w-[115px]">
+                                <select aria-label="Filter by status" value={filter} onChange={e => { setFilter(e.target.value as any); setPage(1); }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
                                     <option value="ALL">Status: All</option>
                                     <option value="DRAFT">Draft</option>
                                     <option value="SUBMITTED">Submitted</option>
@@ -454,24 +456,24 @@ export default function GrnListPage() {
                             </div>
 
                             {/* PO */}
-                            <div className="w-full">
-                                <select value={filterPo} onChange={e => { setFilterPo(e.target.value); setPage(1); }} className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
+                            <div className="w-full sm:w-[115px]">
+                                <select aria-label="Filter by purchase order" value={filterPo} onChange={e => { setFilterPo(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
                                     <option value="ALL">PO: All</option>
                                     {uniquePos.map(po => <option key={po} value={po}>{po.length > 20 ? po.substring(0, 20) + '...' : po}</option>)}
                                 </select>
                             </div>
 
                             {/* Seller */}
-                            <div className="w-full">
-                                <select value={filterSeller} onChange={e => { setFilterSeller(e.target.value); setPage(1); }} className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
+                            <div className="w-full sm:w-[120px]">
+                                <select aria-label="Filter by seller" value={filterSeller} onChange={e => { setFilterSeller(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
                                     <option value="ALL">Seller: All</option>
                                     {uniqueSellers.map(s => <option key={s} value={s}>{s.length > 20 ? s.substring(0, 20) + '...' : s}</option>)}
                                 </select>
                             </div>
 
                             {/* Items */}
-                            <div className="w-full">
-                                <select value={filterItems} onChange={e => { setFilterItems(e.target.value); setPage(1); }} className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
+                            <div className="w-full sm:w-[110px]">
+                                <select aria-label="Filter by item count" value={filterItems} onChange={e => { setFilterItems(e.target.value); setPage(1); }} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none hover:border-slate-300 focus:border-[#12335f] focus:ring-2 focus:ring-[#12335f]/10 shadow-2xs cursor-pointer transition-colors truncate">
                                     <option value="ALL">Items: All</option>
                                     <option value="1">1 line</option>
                                     <option value="2">2 lines</option>
@@ -510,8 +512,8 @@ export default function GrnListPage() {
                     viewToggle={<ViewModeToggle value={viewMode} onChange={setViewMode} />}
                     endContent={
                         canCreate && (
-                            <Button onClick={() => setShowCreate(true)} className="h-10 bg-[#12335f] text-white hover:bg-[#0e2a4f] text-xs font-black uppercase rounded-xl shadow-sm whitespace-nowrap px-4 shrink-0 transition-all hover:-translate-y-[1px] active:scale-[0.98]">
-                                <Plus className="mr-1.5 h-4 w-4 shrink-0" /> New GRN
+                            <Button onClick={() => setShowCreate(true)} className="h-10 bg-[#12335f] text-white hover:bg-[#0e2a4f] text-xs font-black uppercase rounded-xl shadow-sm whitespace-nowrap px-2.5 sm:px-4 shrink-0 transition-all hover:-translate-y-[1px] active:scale-[0.98]">
+                                <Plus className="sm:mr-1.5 h-4 w-4 shrink-0" /> <span className="hidden sm:inline">New GRN</span>
                             </Button>
                         )
                     }

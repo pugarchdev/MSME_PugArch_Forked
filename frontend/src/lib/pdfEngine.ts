@@ -46,6 +46,11 @@ export interface DocumentConfig {
   infoGrid?: Record<string, string>; // Grid of metadata (e.g. Delivery Type, Payment Terms)
   tableHeaders: string[];
   tableData: any[][];
+  extraSections?: Array<{
+    title: string;
+    headers: string[];
+    rows: any[][];
+  }>;
   financials?: DocumentFinancials;
   notes?: string[];
   terms?: string[];
@@ -378,7 +383,9 @@ export class PdfEngine {
     const startX = logoToUse ? 45 : 14;
 
     if (logoToUse) {
-      drawFitImage(this.doc, logoToUse, 14, 5, 28, 28, 'left');
+      this.doc.setFillColor(255, 255, 255);
+      this.doc.roundedRect(12, 4, 30, 30, 3, 3, 'F');
+      drawFitImage(this.doc, logoToUse, 14, 6, 26, 26, 'left');
     }
 
     const rightMargin = 14;
@@ -555,6 +562,42 @@ export class PdfEngine {
     });
 
     this.cursorY = (this.doc as any).lastAutoTable.finalY + 6;
+  }
+
+  private drawExtraSections(sections?: DocumentConfig['extraSections']) {
+    if (!sections || sections.length === 0) return;
+
+    for (const sec of sections) {
+      if (!sec.rows || sec.rows.length === 0) continue;
+
+      if (this.cursorY > this.pageHeight - 45) {
+        this.doc.addPage();
+        this.cursorY = 18;
+      }
+
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(9.5);
+      this.doc.setTextColor(...PRIMARY_COLOR);
+      this.doc.text(sanitizePdfText(sec.title).toUpperCase(), 14, this.cursorY);
+      this.cursorY += 3;
+
+      const sanitizedHeaders = sec.headers.map(h => sanitizePdfText(h));
+      const sanitizedRows = sec.rows.map(row =>
+        row.map(cell => (cell === null || cell === undefined || cell === '' ? 'N/A' : sanitizePdfText(cell)))
+      );
+
+      autoTable(this.doc, {
+        startY: this.cursorY,
+        theme: 'striped',
+        head: [sanitizedHeaders],
+        body: sanitizedRows,
+        headStyles: { fillColor: SECONDARY_COLOR, fontStyle: 'bold', textColor: 255 },
+        bodyStyles: { textColor: TEXT_DARK },
+        styles: { fontSize: 8, cellPadding: 2.5, overflow: 'linebreak' },
+      });
+
+      this.cursorY = (this.doc as any).lastAutoTable.finalY + 7;
+    }
   }
 
   private drawFinancials(financials?: DocumentFinancials) {
@@ -814,6 +857,7 @@ export class PdfEngine {
     this.drawParties(config.parties);
     this.drawInfoGrid(config.infoGrid);
     this.drawItems(config);
+    this.drawExtraSections(config.extraSections);
     this.drawFinancials(config.financials);
     this.drawNotesAndTerms(config);
     this.drawSignatures(config, sellerSig, sellerStamp, buyerSig, buyerStamp);

@@ -30,6 +30,7 @@ import { api, readJsonResponse } from '../../../lib/api';
 import { postApi } from '../../shared/apiClient';
 import { formatCurrency } from '../../shared/format';
 import { FocusTrap } from '../../../components/ui/FocusTrap';
+import { SearchableSelect, type SelectOption } from '../../../components/ui/SearchableSelect';
 import { QUANTITY_UNITS, matchQuantityUnit } from '../../../constants/dropdowns';
 
 interface EditableLineItem {
@@ -116,6 +117,9 @@ export function ImportExternalOrderModal({
   const [externalSystem, setExternalSystem] = useState<'SAP' | 'GEM' | 'TALLY' | 'CUSTOM' | 'GENERIC'>('SAP');
   const [externalPoNumber, setExternalPoNumber] = useState('');
   const [title, setTitle] = useState('');
+  const [categoryOptions, setCategoryOptions] = useState<Array<{ id: number; name: string }>>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [selectedCategoryName, setSelectedCategoryName] = useState<string>('');
   const [documentDate, setDocumentDate] = useState('');
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -160,8 +164,28 @@ export function ImportExternalOrderModal({
       setErpVendorCode('');
       setExternalPoNumber('');
       setTitle('');
+      setSelectedCategoryId(null);
+      setSelectedCategoryName('');
+      if (categoryOptions.length === 0) {
+        api.fetch('/api/categories')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((res) => {
+            const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+            setCategoryOptions(
+              list
+                .filter((c: any) => c && c.id && c.name)
+                .map((c: any) => ({ id: Number(c.id), name: String(c.name) }))
+            );
+          })
+          .catch(() => {});
+      }
     }
   }, [isOpen]);
+
+  const categorySelectOptions: SelectOption[] = useMemo(
+    () => categoryOptions.map((c) => ({ value: c.id, label: c.name })),
+    [categoryOptions]
+  );
 
   // Clean up object URL
   useEffect(() => {
@@ -582,6 +606,8 @@ export function ImportExternalOrderModal({
         externalSystem,
         externalPoNumber: externalPoNumber.trim(),
         title: title.trim() || `External PO ${externalPoNumber}`,
+        categoryId: selectedCategoryId || undefined,
+        category: selectedCategoryName || undefined,
         documentDate: documentDate || undefined,
         sellerOrgId: selectedSellerOrgId,
         sellerUserId: selectedSellerUserId || undefined,
@@ -910,17 +936,42 @@ export function ImportExternalOrderModal({
                         </div>
                       </div>
 
-                      <div>
-                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Order Subject / Title <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={title}
-                          onChange={(e) => setTitle(e.target.value)}
-                          placeholder="Brief description of procurement"
-                          className="w-full h-9 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-800 outline-none focus:border-[#12335f]"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="ext-po-title" className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Order Subject / Title <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            id="ext-po-title"
+                            type="text"
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            placeholder="Brief description of procurement"
+                            className="w-full h-9 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-800 outline-none focus:border-[#12335f]"
+                          />
+                        </div>
+
+                        <div>
+                          <label id="ext-po-cat-label" htmlFor="ext-po-cat" className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Procurement Category
+                          </label>
+                          <SearchableSelect
+                            id="ext-po-cat"
+                            aria-labelledby="ext-po-cat-label"
+                            options={categorySelectOptions}
+                            value={selectedCategoryId ?? ''}
+                            onChange={(val) => {
+                              const numId = val ? Number(val) : null;
+                              setSelectedCategoryId(numId);
+                              const found = categoryOptions.find((c) => c.id === numId);
+                              setSelectedCategoryName(found?.name || '');
+                            }}
+                            placeholder="Select PO category..."
+                            searchPlaceholder="Search category..."
+                            allowClear
+                            size="sm"
+                          />
+                        </div>
                       </div>
                     </div>
 

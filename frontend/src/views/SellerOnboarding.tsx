@@ -359,9 +359,6 @@ export default function SellerOnboarding({ initialSection }: { initialSection?: 
     if (candidate.isStartup !== true && candidate.isStartup !== false) {
       errors.isStartup = 'Are you registered with DPIIT as Startup? (Please select Yes or No)';
     }
-    if (candidate.participateInBid !== true && candidate.participateInBid !== false) {
-      errors.participateInBid = 'Do you want to participate in Bid? (Please select Yes or No)';
-    }
     if (!candidate.msmeType) {
       errors.msmeType = 'Please select MSME Type';
     }
@@ -387,7 +384,7 @@ export default function SellerOnboarding({ initialSection }: { initialSection?: 
 
     isStartup: null,
     isUdyamCertified: true,
-    participateInBid: null,
+    participateInBid: true,
 
     turnoverMax3Yrs: '',
     eInvoicingExcluded: false,
@@ -435,7 +432,7 @@ export default function SellerOnboarding({ initialSection }: { initialSection?: 
           || String(cachedRegDetails.businessType || '').toLowerCase().includes('startup')
       ) ? true : (cachedProfile.isStartup ?? null),
       isUdyamCertified: true,
-      participateInBid: cachedProfile.participateInBid ?? null,
+      participateInBid: cachedProfile.participateInBid ?? true,
       msmeType: cachedProfile.msmeType || '',
       vendorType: cachedProfile.vendorType || '',
       registrationTypes: (() => {
@@ -758,7 +755,7 @@ export default function SellerOnboarding({ initialSection }: { initialSection?: 
             || String(regDetails.businessType || '').toLowerCase().includes('startup')
         ) ? true : (profile.isStartup ?? prev.isStartup ?? null),
         isUdyamCertified: true,
-        participateInBid: profile.participateInBid ?? prev.participateInBid ?? null,
+        participateInBid: profile.participateInBid ?? prev.participateInBid ?? true,
         registrationTypes: (() => {
           const types = new Set<string>([
             ...(Array.isArray(profile.registrationTypes) ? profile.registrationTypes : []),
@@ -1845,7 +1842,6 @@ export default function SellerOnboarding({ initialSection }: { initialSection?: 
 
                       {[
                         { label: 'Are you registered with DPIIT as Startup?', name: 'isStartup' },
-                        { label: 'Do you want to participate in Bid?', name: 'participateInBid' },
                       ].map(item => (
                         <div key={item.name} className="space-y-2">
                           <div className={`flex items-center justify-between p-3.5 bg-gray-50/80 rounded-xl border font-medium text-gray-700 transition-colors ${additionalErrors[item.name] ? 'border-red-400 bg-red-50/20' : 'border-gray-200/60'}`}>

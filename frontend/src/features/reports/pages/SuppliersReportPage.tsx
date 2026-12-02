@@ -114,7 +114,7 @@ const MARKETPLACE_COLUMNS: ColumnDef<any>[] = [
     },
 ];
 
-export default function SuppliersReportPage() {
+export default function SuppliersReportPage({ embedded = false }: { embedded?: boolean }) {
     const { data, isLoading, error, refetch, isFetching } = useQuery({
         queryKey: ['admin', 'reports', 'suppliers'] as const,
         queryFn: () => getApi<SuppliersStats>('/api/admin/reports/suppliers')
@@ -132,23 +132,25 @@ export default function SuppliersReportPage() {
     return (
         <div className="space-y-4">
             {/* Header */}
-            <div className="flex items-end justify-between border-b border-slate-200 pb-4">
-                <div>
-                    <h1 className="text-2xl font-black text-slate-950">Suppliers Report</h1>
-                    <p className="mt-1 text-xs font-semibold text-slate-500">
-                        Seller registration depth, catalogue size, and rating activity.
-                    </p>
+            {!embedded && (
+                <div className="flex items-end justify-between border-b border-slate-200 pb-4">
+                    <div>
+                        <h1 className="text-2xl font-black text-slate-950">Suppliers Report</h1>
+                        <p className="mt-1 text-xs font-semibold text-slate-500">
+                            Seller registration depth, catalogue size, and rating activity.
+                        </p>
+                    </div>
+                    <Button
+                        variant="outline"
+                        onClick={() => refetch()}
+                        className="h-10 rounded-lg text-xs font-black uppercase"
+                        aria-label="Refresh suppliers report"
+                    >
+                        <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+                        Refresh
+                    </Button>
                 </div>
-                <Button
-                    variant="outline"
-                    onClick={() => refetch()}
-                    className="h-10 rounded-lg text-xs font-black uppercase"
-                    aria-label="Refresh suppliers report"
-                >
-                    <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
-                    Refresh
-                </Button>
-            </div>
+            )}
 
             {/* Chart / States */}
             {error ? (

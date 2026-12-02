@@ -547,7 +547,11 @@ export default function Dashboard() {
     },
     {
       label: 'Top Buyers',
-      value: adminStats?.topBuyers && adminStats.topBuyers !== 'N/A' ? adminStats.topBuyers : 'None',
+      value: adminStats?.topBuyers && adminStats.topBuyers !== 'N/A' ? (
+        <span className="block text-[11px] font-extrabold leading-snug text-slate-900 line-clamp-2 whitespace-normal" title={adminStats.topBuyers}>
+          {adminStats.topBuyers}
+        </span>
+      ) : 'None',
       helper: 'Top Buyer Name',
       icon: FileText,
       path: '/admin/onboarding?tab=buyers',
@@ -618,70 +622,87 @@ export default function Dashboard() {
   }), [user?.sectionRejectionReasons, user?.sectionStatus]);
 
   if (user?.role === 'admin' || user?.role === 'master_admin') {
+    const platformModules = adminModules.filter(
+      (m) => !['/admin/onboarding', '/admin/disputes', '/admin/rbac', '/admin/reports'].includes(m.path)
+    );
+
     return (
-      <div className="space-y-4 animate-in fade-in duration-500">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between rounded-2xl bg-gradient-to-r from-[#12335f] to-indigo-900 p-5 sm:p-6 text-white shadow-lg overflow-hidden relative">
-          <div className="absolute right-0 top-0 h-full w-1/2 bg-gradient-to-l from-white/10 to-transparent pointer-events-none" />
-          <div className="relative z-10">
-            <h1 className="text-2xl font-extrabold tracking-tight">Admin Control Center</h1>
-            <p className="text-xs font-medium text-indigo-100/80 mt-1 max-w-xl">
-              Command center for managing approvals, marketplace compliance, and comprehensive MIS reporting.
+      <div className="mx-auto max-w-[1580px] space-y-5 px-2 sm:px-0 pb-10 animate-in fade-in duration-300">
+        {/* ── Compact Enterprise Header ── */}
+        <div className="flex flex-col gap-3 border-b border-slate-200 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-lg sm:text-xl font-black tracking-tight text-slate-950">
+              Admin Control Center
+            </h1>
+            <p className="text-xs font-medium text-slate-500 mt-0.5">
+              Stakeholder approvals, marketplace compliance, and executive MIS reporting
             </p>
           </div>
-          <div className="relative z-10 flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/admin/reports">
+              <Button variant="outline" className="h-9 px-3.5 rounded-lg text-xs font-bold text-[#12335f] border-slate-200 hover:bg-slate-50">
+                <BarChart3 className="mr-1.5 h-3.5 w-3.5" />
+                MIS Reports
+              </Button>
+            </Link>
             <Link href="/admin/onboarding">
-              <Button className="bg-white text-[#12335f] hover:bg-slate-50 h-9 px-4 rounded-lg text-[11px] font-bold uppercase tracking-widest shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5">
-                <ShieldCheck className="mr-2 h-4 w-4 text-emerald-600" />
+              <Button className="bg-[#12335f] text-white hover:bg-[#0b2445] h-9 px-3.5 rounded-lg text-xs font-bold shadow-xs">
+                <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-300" />
                 Review Submissions
               </Button>
             </Link>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {/* ── Compact Single-Row KPI Strip ── */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6 [&>*]:!p-3">
           {adminTiles.map(stat => <AdminKpiLink key={stat.label} stat={stat} isLoading={isAdminStatsLoading} />)}
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        {/* ── Core Operations & Access ── */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <AdminActionPanel
-            title="Review Command Center"
-            description="Fast path for stakeholder approval and onboarding checks."
+            title="Approvals & Onboarding"
+            description="Review pending seller, buyer, and SHG applications."
             actions={[
-              ['Stakeholder approvals', '/admin/onboarding', ShieldCheck],
+              ['All pending approvals', '/admin/onboarding', ShieldCheck],
+              ['MSME seller queue', '/admin/onboarding?tab=sellers', ClipboardCheck],
+              ['SHG applications', '/admin/onboarding?tab=shg', Users],
             ]}
           />
           <AdminActionPanel
-            title="Operations Monitoring"
-            description="Track marketplace, orders, delivery, payments, and compliance signals from one row."
+            title="Operations & Compliance"
+            description="Monitor orders, deliveries, payments, and disputes."
             actions={[
               ['Orders & delivery', '/admin/delivery', Truck],
               ['Payments & escrow', '/payments/transactions', CreditCard],
-              ['Disputes & Grievances', '/admin/disputes', AlertTriangle],
+              ['Disputes & grievances', '/admin/disputes', AlertTriangle],
             ]}
           />
           <AdminActionPanel
-            title="Access & Reports"
-            description="Manage invite-based roles and audit-ready management reports."
+            title="Access & Analytics"
+            description="Manage roles, team invites, and executive MIS."
             actions={[
               ['Roles & permissions', '/admin/rbac', KeyRound],
               ['Invite team access', '/org/team', UserPlus],
-              ['MIS reports', '/admin/reports', BarChart3],
+              ['Executive MIS reports', '/admin/reports', BarChart3],
             ]}
           />
         </div>
 
-        {/* <AIInsightBox dashboardData={dashboardData} /> */}
-
-        <div className="grid gap-4 xl:grid-cols-[1fr]">
-          <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70 overflow-hidden">
-            <div className="border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white px-5 py-4">
-              <h2 className="text-xs font-extrabold uppercase tracking-widest text-[#12335f]">Comprehensive Admin Modules</h2>
+        {/* ── Additional Platform Modules (Deduplicated) ── */}
+        {platformModules.length > 0 && (
+          <section className="rounded-2xl border border-slate-200/80 bg-white shadow-xs overflow-hidden">
+            <div className="border-b border-slate-100 bg-slate-50/70 px-4 py-3.5">
+              <h2 className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                Platform &amp; Content Modules
+              </h2>
             </div>
-            <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {adminModules.map(module => <AdminModuleLink key={module.title} module={module} />)}
+            <div className="grid grid-cols-1 gap-3.5 p-4 sm:p-5 sm:grid-cols-2 lg:grid-cols-4">
+              {platformModules.map(module => <AdminModuleLink key={module.title} module={module} />)}
             </div>
           </section>
-        </div>
+        )}
       </div>
     );
   }

@@ -146,9 +146,12 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [viewMode, setViewMode] = useResponsiveViewMode();
-  const [procurementSubTab, setProcurementSubTab] = useState<'bids' | 'register'>('bids');
   const [procurementSearch, setProcurementSearch] = useState('');
   const [procurementStatusFilter, setProcurementStatusFilter] = useState('ALL');
+  const [procurementCategoryFilter, setProcurementCategoryFilter] = useState('ALL');
+  const [procurementResponsesFilter, setProcurementResponsesFilter] = useState<'ALL' | 'WITH_RESPONSES' | 'ZERO_RESPONSES'>('ALL');
+  const [procurementSortKey, setProcurementSortKey] = useState<string>('bidNumber');
+  const [procurementSortDir, setProcurementSortDir] = useState<'asc' | 'desc'>('desc');
   const [procurementPage, setProcurementPage] = useState(1);
   const [procurementPageSize, setProcurementPageSize] = useState(15);
   const config = sectionConfig[section];
@@ -362,11 +365,66 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
     setPage(1);
   };
 
+  const procurementCategories = useMemo(() => {
+    const items = procurementData?.items || [];
+    const set = new Set<string>();
+    items.forEach((item: any) => {
+      if (item?.category) set.add(String(item.category));
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [procurementData?.items]);
+
+  const handleProcurementSort = (field: string) => {
+    if (procurementSortKey === field) {
+      setProcurementSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setProcurementSortKey(field);
+      setProcurementSortDir(field === 'estimatedValue' || field === 'responses' ? 'desc' : 'asc');
+    }
+  };
+
+  const processedProcurementItems = useMemo(() => {
+    const rawItems: any[] = procurementData?.items || [];
+    const filtered = rawItems.filter((item) => {
+      if (procurementCategoryFilter !== 'ALL' && (item.category || 'General Procurement') !== procurementCategoryFilter) {
+        return false;
+      }
+      const respCount = Number(item._count?.participations ?? 0);
+      if (procurementResponsesFilter === 'WITH_RESPONSES' && respCount === 0) return false;
+      if (procurementResponsesFilter === 'ZERO_RESPONSES' && respCount > 0) return false;
+      return true;
+    });
+
+    const dir = procurementSortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (procurementSortKey) {
+        case 'bidNumber': {
+          const aVal = String(a.bidNumber || `#BID-${a.id}`);
+          const bVal = String(b.bidNumber || `#BID-${b.id}`);
+          return aVal.localeCompare(bVal) * dir;
+        }
+        case 'title':
+          return String(a.title || '').localeCompare(String(b.title || '')) * dir;
+        case 'buyer':
+          return String(a.buyerOrganizationName || '').localeCompare(String(b.buyerOrganizationName || '')) * dir;
+        case 'estimatedValue':
+          return (Number(a.estimatedValue || 0) - Number(b.estimatedValue || 0)) * dir;
+        case 'responses':
+          return (Number(a._count?.participations ?? 0) - Number(b._count?.participations ?? 0)) * dir;
+        case 'status':
+          return String(a.status || '').localeCompare(String(b.status || '')) * dir;
+        default:
+          return 0;
+      }
+    });
+  }, [procurementData?.items, procurementCategoryFilter, procurementResponsesFilter, procurementSortKey, procurementSortDir]);
+
   const procurementColumns = useMemo<ColumnDef<any>[]>(() => [
     {
       key: 'bidNumber',
       header: 'Bid / Tender No.',
-      width: 'w-44',
+      sortable: true,
+      width: 'w-[13%] min-w-[155px]',
       cell: (item) => (
         <div>
           <span className="font-mono text-xs font-black text-[#12335f]">{item.bidNumber || `#BID-${item.id}`}</span>
@@ -377,7 +435,8 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
     {
       key: 'title',
       header: 'Title & Category',
-      width: 'w-[28%]',
+      sortable: true,
+      width: 'w-[23%]',
       cell: (item) => (
         <div className="min-w-0">
           <p className="truncate text-sm font-black text-slate-900" title={item.title}>{item.title || 'Procurement Package'}</p>
@@ -390,17 +449,21 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
     {
       key: 'buyer',
       header: 'Buyer Organization',
-      width: 'w-[20%]',
+      sortable: true,
+      width: 'w-[19%]',
       cell: (item) => (
         <div className="min-w-0">
-          <p className="truncate text-xs font-bold text-slate-800">{item.buyerOrganizationName || 'Government Department'}</p>
+          <p className="truncate text-xs font-bold text-slate-800" title={item.buyerOrganizationName || 'Government Department'}>
+            {item.buyerOrganizationName || 'Government Department'}
+          </p>
         </div>
       )
     },
     {
       key: 'estimatedValue',
       header: 'Estimated Value',
-      width: 'w-32',
+      sortable: true,
+      width: 'w-[13%] min-w-[155px]',
       cell: (item) => (
         <span className="text-xs font-black text-slate-900">
           {item.estimatedValue ? `₹${Number(item.estimatedValue).toLocaleString('en-IN')}` : 'As per RFP'}
@@ -410,18 +473,30 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
     {
       key: 'responses',
       header: 'Vendor Responses',
-      width: 'w-36',
-      cell: (item) => (
-        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-          <Users className="h-3 w-3" />
-          {item._count?.participations ?? 0} Responses
-        </span>
-      )
+      sortable: true,
+      width: 'w-[14%] min-w-[165px]',
+      cell: (item) => {
+        const count = Number(item._count?.participations ?? 0);
+        return (
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded-full border',
+              count === 0
+                ? 'text-amber-700 bg-amber-50 border-amber-200'
+                : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+            )}
+          >
+            <Users className="h-3 w-3" />
+            {count} {count === 1 ? 'Response' : 'Responses'}
+          </span>
+        );
+      }
     },
     {
       key: 'status',
       header: 'Status & Stage',
-      width: 'w-36',
+      sortable: true,
+      width: 'w-[11%] min-w-[145px]',
       cell: (item) => (
         <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-700 border border-slate-200">
           {item.status || 'OPEN'}
@@ -431,9 +506,10 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
     {
       key: 'actions',
       header: 'Audit View',
-      width: 'w-24',
+      align: 'center',
+      width: 'w-[7%] min-w-[105px]',
       cell: (item) => (
-        <Link href={`/bids/${item.id}`} target="_blank" rel="noopener noreferrer">
+        <Link href={`/bids/${item.id}`}>
           <Button type="button" variant="outline" className="h-7 px-2.5 text-[10px] font-bold text-[#12335f] border-slate-300 hover:bg-slate-50">
             <Eye className="mr-1 h-3 w-3" />
             Inspect
@@ -563,52 +639,16 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
               Review Submissions
             </Button>
           </Link>
-          <Button variant="outline" onClick={exportCsv} className="h-10 rounded-md border-slate-200 text-xs font-bold uppercase tracking-wide">
-            <Download className="mr-2 h-4 w-4" />
-            Export CSV
-          </Button>
+          {section !== 'procurement' && (
+            <Button variant="outline" onClick={exportCsv} className="h-10 rounded-md border-slate-200 text-xs font-bold uppercase tracking-wide">
+              <Download className="mr-2 h-4 w-4" />
+              Export CSV
+            </Button>
+          )}
         </div>
       </div>
 
-      {section === 'procurement' && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
-            <button
-              type="button"
-              onClick={() => setProcurementSubTab('bids')}
-              className={cn(
-                'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all',
-                procurementSubTab === 'bids'
-                  ? 'bg-white text-[#12335f] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              )}
-            >
-              <BarChart3 className="h-3.5 w-3.5 text-[#12335f]" />
-              Procurements & Bids Oversight (View-Only)
-            </button>
-            <button
-              type="button"
-              onClick={() => setProcurementSubTab('register')}
-              className={cn(
-                'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-bold transition-all',
-                procurementSubTab === 'register'
-                  ? 'bg-white text-[#12335f] shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              )}
-            >
-              <Users className="h-3.5 w-3.5 text-[#12335f]" />
-              Stakeholder Compliance Register
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-md bg-amber-50 border border-amber-200 px-3 py-1.5 text-[11px] font-bold text-amber-900">
-            <Eye className="h-4 w-4 text-amber-700 shrink-0" />
-            <span>Audit / View-Only Desk: Monitor all portal bids, activities and vendor quotes without submission rights.</span>
-          </div>
-        </div>
-      )}
-
-      {section === 'procurement' && procurementSubTab === 'bids' ? (
+      {section === 'procurement' ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <KpiCard
@@ -678,7 +718,7 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
                 <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <Input
@@ -688,16 +728,18 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
                       setProcurementPage(1);
                     }}
                     placeholder="Search bid number, title, buyer department..."
+                    aria-label="Search procurement bids"
                     className="h-10 w-full rounded-md border-slate-200 pl-9 text-xs"
                   />
                 </div>
-                <div className="w-full sm:w-64">
+                <div className="w-full lg:w-48 shrink-0">
                   <select
                     value={procurementStatusFilter}
                     onChange={e => {
                       setProcurementStatusFilter(e.target.value);
                       setProcurementPage(1);
                     }}
+                    aria-label="Filter by stage and status"
                     className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
                   >
                     <option value="ALL">All Stages & Statuses</option>
@@ -707,18 +749,70 @@ export default function AdminOperations({ section }: AdminOperationsProps) {
                     <option value="FINANCIAL_EVALUATION">Financial Evaluation</option>
                     <option value="AWARD_RECOMMENDED">Award Recommended</option>
                     <option value="AWARDED">Awarded</option>
+                    <option value="EXPIRED">Expired</option>
                     <option value="CANCELLED">Cancelled</option>
                   </select>
                 </div>
+                <div className="w-full lg:w-48 shrink-0">
+                  <select
+                    value={procurementCategoryFilter}
+                    onChange={e => {
+                      setProcurementCategoryFilter(e.target.value);
+                      setProcurementPage(1);
+                    }}
+                    aria-label="Filter by category"
+                    className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
+                  >
+                    <option value="ALL">All Categories</option>
+                    {procurementCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="w-full lg:w-44 shrink-0">
+                  <select
+                    value={procurementResponsesFilter}
+                    onChange={e => {
+                      setProcurementResponsesFilter(e.target.value as 'ALL' | 'WITH_RESPONSES' | 'ZERO_RESPONSES');
+                      setProcurementPage(1);
+                    }}
+                    aria-label="Filter by vendor responses"
+                    className="h-10 w-full rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700"
+                  >
+                    <option value="ALL">All Responses</option>
+                    <option value="WITH_RESPONSES">With Responses (&gt; 0)</option>
+                    <option value="ZERO_RESPONSES">Zero Responses (0)</option>
+                  </select>
+                </div>
+                {(procurementSearch || procurementStatusFilter !== 'ALL' || procurementCategoryFilter !== 'ALL' || procurementResponsesFilter !== 'ALL') && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setProcurementSearch('');
+                      setProcurementStatusFilter('ALL');
+                      setProcurementCategoryFilter('ALL');
+                      setProcurementResponsesFilter('ALL');
+                      setProcurementPage(1);
+                    }}
+                    className="h-10 shrink-0 rounded-md border-slate-200 px-3 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  >
+                    Reset
+                  </Button>
+                )}
               </div>
             </div>
 
             <div className="p-4">
               <DataTable
                 columns={procurementColumns}
-                data={procurementData?.items || []}
+                data={processedProcurementItems}
                 keyExtractor={(item) => String(item.id)}
                 isLoading={isProcurementLoading}
+                sortKey={procurementSortKey}
+                sortDirection={procurementSortDir}
+                onSort={handleProcurementSort}
+                minWidth="min-w-[1080px]"
               />
               {Boolean(procurementData?.total) && (
                 <div className="mt-4 border-t border-slate-100 pt-3">

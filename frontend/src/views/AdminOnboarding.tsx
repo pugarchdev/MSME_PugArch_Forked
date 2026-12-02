@@ -1830,15 +1830,167 @@ export default function AdminOnboarding() {
 
   const pendingTotal = adminStats?.pendingApproval ?? (pendingSellersCount + pendingBuyersCount + pendingShgCount);
 
-  const activeSellers = adminStats?.activeSellers ?? sellerApplications.filter(
+  const approvedSellersCount = sellerApplications.filter(
     (s) => s.onboardingStatus === "approved_for_procurement",
   ).length;
-  const activeBuyers = adminStats?.activeBuyers ?? buyers.filter(
+  const approvedBuyersCount = buyers.filter(
     (b) => b.onboardingStatus === "approved_for_procurement",
   ).length;
-  const activeShg = adminStats?.activeShg ?? shgApplications.filter(
+  const approvedShgCount = shgApplications.filter(
     (s) => s.onboardingStatus === "approved_for_procurement",
   ).length;
+
+  const actionSellersCount = sellerApplications.filter(
+    (s) => s.onboardingStatus === "rejected" || s.onboardingStatus === "resubmission_required",
+  ).length;
+  const actionBuyersCount = buyers.filter(
+    (b) => b.onboardingStatus === "rejected" || b.onboardingStatus === "resubmission_required",
+  ).length;
+  const actionShgCount = shgApplications.filter(
+    (s) => s.onboardingStatus === "rejected" || s.onboardingStatus === "resubmission_required",
+  ).length;
+
+  const activeSellers = adminStats?.activeSellers ?? approvedSellersCount;
+  const activeBuyers = adminStats?.activeBuyers ?? approvedBuyersCount;
+  const activeShg = adminStats?.activeShg ?? approvedShgCount;
+
+  const kpiScope = urlTab && ["sellers", "buyers", "shg"].includes(urlTab) ? urlTab : "all";
+
+  const kpiCards = useMemo(() => {
+    const scopedConfigs = {
+      sellers: {
+        totalLabel: "Total MSME Sellers",
+        totalSub: "Registered seller applications",
+        totalValue: totalSellers,
+        totalIcon: ShoppingBag,
+        totalTone: "purple" as const,
+        pendingValue: pendingSellersCount,
+        pendingSub: "Awaiting seller verification",
+        approvedLabel: "Approved Sellers",
+        approvedValue: approvedSellersCount,
+        approvedSub: "Approved supplier base",
+        actionValue: actionSellersCount,
+      },
+      shg: {
+        totalLabel: "Total SHG Units",
+        totalSub: "Registered SHG applications",
+        totalValue: totalShg,
+        totalIcon: Users,
+        totalTone: "indigo" as const,
+        pendingValue: pendingShgCount,
+        pendingSub: "Awaiting SHG verification",
+        approvedLabel: "Approved SHG Units",
+        approvedValue: approvedShgCount,
+        approvedSub: "Approved SHG groups",
+        actionValue: actionShgCount,
+      },
+      buyers: {
+        totalLabel: "Total Buyer Orgs",
+        totalSub: "Registered buyer organizations",
+        totalValue: totalBuyers,
+        totalIcon: Building2,
+        totalTone: "blue" as const,
+        pendingValue: pendingBuyersCount,
+        pendingSub: "Awaiting buyer verification",
+        approvedLabel: "Approved Buyers",
+        approvedValue: approvedBuyersCount,
+        approvedSub: "Approved procurement users",
+        actionValue: actionBuyersCount,
+      },
+    } as const;
+
+    if (kpiScope !== "all") {
+      const cfg = scopedConfigs[kpiScope];
+      return [
+        {
+          label: cfg.totalLabel,
+          value: cfg.totalValue,
+          sub: cfg.totalSub,
+          icon: cfg.totalIcon,
+          target: "network",
+          tone: cfg.totalTone,
+        },
+        {
+          label: "Pending Scrutiny",
+          value: cfg.pendingValue,
+          sub: cfg.pendingSub,
+          icon: Clock,
+          target: "pending",
+          tone: "amber" as const,
+        },
+        {
+          label: cfg.approvedLabel,
+          value: cfg.approvedValue,
+          sub: cfg.approvedSub,
+          icon: CheckCircle,
+          target: "approved",
+          tone: "emerald" as const,
+        },
+        {
+          label: "Needs Action / Rejected",
+          value: cfg.actionValue,
+          sub: "Resubmission or rejected",
+          icon: XCircle,
+          target: "resubmission",
+          tone: "rose" as const,
+        },
+      ];
+    }
+
+    return [
+      {
+        label: "Total Users",
+        value: totalUsersCount,
+        sub: "Sellers, buyers & SHGs",
+        icon: Users,
+        target: "network",
+        tone: "purple" as const,
+      },
+      {
+        label: "Pending Approval",
+        value: pendingTotal,
+        sub: "Needs scrutiny action",
+        icon: Clock,
+        target: "pending",
+        tone: "amber" as const,
+      },
+      {
+        label: "Active Sellers",
+        value: activeSellers,
+        sub: "Approved supplier base",
+        icon: ShoppingBag,
+        target: "sellers",
+        tone: "emerald" as const,
+      },
+      {
+        label: "Active Buyers & SHG",
+        value: activeBuyers + activeShg,
+        sub: `${activeBuyers} buyers · ${activeShg} SHGs`,
+        icon: Building2,
+        target: "buyers",
+        tone: "blue" as const,
+      },
+    ];
+  }, [
+    kpiScope,
+    totalSellers,
+    pendingSellersCount,
+    approvedSellersCount,
+    actionSellersCount,
+    totalShg,
+    pendingShgCount,
+    approvedShgCount,
+    actionShgCount,
+    totalBuyers,
+    pendingBuyersCount,
+    approvedBuyersCount,
+    actionBuyersCount,
+    totalUsersCount,
+    pendingTotal,
+    activeSellers,
+    activeBuyers,
+    activeShg,
+  ]);
   const totalNetwork = sellers.length + buyers.length;
   const averageProgress = totalNetwork
     ? Math.round(
@@ -2114,20 +2266,26 @@ export default function AdminOnboarding() {
       setStatusFilter((prev) => {
         if (prev === "pending") return "all";
         
-        // Intelligently switch to a tab that has pending items if the current tab is empty
-        if (activeTab === "shg" && pendingShgCount === 0) {
-          if (pendingSellersCount > 0) setActiveTab("sellers");
-          else if (pendingBuyersCount > 0) setActiveTab("buyers");
-        } else if (activeTab === "sellers" && pendingSellersCount === 0) {
-          if (pendingBuyersCount > 0) setActiveTab("buyers");
-          else if (pendingShgCount > 0) setActiveTab("shg");
-        } else if (activeTab === "buyers" && pendingBuyersCount === 0) {
-          if (pendingSellersCount > 0) setActiveTab("sellers");
-          else if (pendingShgCount > 0) setActiveTab("shg");
+        // Intelligently switch to a tab that has pending items only on All Approvals view
+        if (kpiScope === "all") {
+          if (activeTab === "shg" && pendingShgCount === 0) {
+            if (pendingSellersCount > 0) setActiveTab("sellers");
+            else if (pendingBuyersCount > 0) setActiveTab("buyers");
+          } else if (activeTab === "sellers" && pendingSellersCount === 0) {
+            if (pendingBuyersCount > 0) setActiveTab("buyers");
+            else if (pendingShgCount > 0) setActiveTab("shg");
+          } else if (activeTab === "buyers" && pendingBuyersCount === 0) {
+            if (pendingSellersCount > 0) setActiveTab("sellers");
+            else if (pendingShgCount > 0) setActiveTab("shg");
+          }
         }
         
         return "pending";
       });
+    } else if (target === "approved") {
+      setStatusFilter((prev) => (prev === "approved" ? "all" : "approved"));
+    } else if (target === "resubmission") {
+      setStatusFilter((prev) => (prev === "resubmission" ? "all" : "resubmission"));
     } else if (target === "sellers") {
       if (activeTab === "sellers" && statusFilter === "approved") {
         setStatusFilter("all");
@@ -2315,53 +2473,12 @@ export default function AdminOnboarding() {
         <div className="grid grid-cols-1 gap-4">
           <div className="min-w-0 space-y-4">
             {/* Stats Section */}
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-5">
-              {[
-                {
-                  label: "Total Users",
-                  value: totalUsersCount,
-                  sub: "Sellers, buyers & SHGs",
-                  icon: Users,
-                  target: "network",
-                  tone: "purple" as const,
-                },
-                {
-                  label: "Pending Approval",
-                  value: pendingTotal,
-                  sub: "Needs scrutiny action",
-                  icon: Clock,
-                  target: "pending",
-                  tone: "amber" as const,
-                },
-                {
-                  label: "Active Sellers",
-                  value: activeSellers,
-                  sub: "Approved supplier base",
-                  icon: ShoppingBag,
-                  target: "sellers",
-                  tone: "emerald" as const,
-                },
-                {
-                  label: "Active Buyers",
-                  value: activeBuyers,
-                  sub: "Approved procurement users",
-                  icon: Building2,
-                  target: "buyers",
-                  tone: "blue" as const,
-                },
-                {
-                  label: "Active SHG",
-                  value: activeShg,
-                  sub: "Approved SHG groups",
-                  icon: BarChart3,
-                  target: "shg",
-                  tone: "indigo" as const,
-                },
-              ].map((stat) => (
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-2 lg:grid-cols-4">
+              {kpiCards.map((stat) => (
                 <KpiCard
-                  key={stat.label}
+                  key={`${kpiScope}-${stat.label}`}
                   label={stat.label}
-                  value={isLoading || isAdminStatsLoading ? <Skeleton className="h-7 w-16 rounded-md" /> : stat.value}
+                  value={isLoading || (kpiScope === "all" && isAdminStatsLoading) ? <Skeleton className="h-7 w-16 rounded-md" /> : stat.value}
                   subtext={stat.sub}
                   icon={stat.icon}
                   tone={stat.tone}
@@ -2369,9 +2486,10 @@ export default function AdminOnboarding() {
                   active={
                     (stat.target === "network" && statusFilter === "all" && progressFilter === "all" && !searchTerm) ||
                     (stat.target === "pending" && statusFilter === "pending") ||
+                    (stat.target === "approved" && statusFilter === "approved") ||
+                    (stat.target === "resubmission" && statusFilter === "resubmission") ||
                     (stat.target === "sellers" && activeTab === "sellers" && statusFilter === "approved") ||
-                    (stat.target === "buyers" && activeTab === "buyers" && statusFilter === "approved") ||
-                    (stat.target === "shg" && activeTab === "shg" && statusFilter === "approved")
+                    (stat.target === "buyers" && activeTab === "buyers" && statusFilter === "approved")
                   }
                 />
               ))}

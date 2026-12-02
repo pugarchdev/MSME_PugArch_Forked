@@ -37,6 +37,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   BarChart3,
+  FileBarChart,
   FileCheck,
   FileSearch,
   Info,
@@ -157,6 +158,7 @@ const preloadRegistry: Record<string, () => Promise<any>> = {
   '/seller/settings': () => import('../../views/SellerSettings'),
   '/buyer/profile': () => import('../../views/BuyerProfile'),
   '/admin/analytics/category-volume': () => import('../../features/reports/pages/CategoryVolumeAnalysisPage'),
+  '/admin/reports/demand-supply': () => import('../../features/reports/pages/DemandSupplyReportPage'),
   '/help': () => import('../../views/HelpPage'),
   '/profile': () => import('../../views/Profile'),
 };
@@ -215,7 +217,9 @@ const ALL_MENU_PATHS = [
   '/orders/delivery-confirmation',
   '/orders/tracking',
   '/grn',
-  '/admin/cms'
+  '/admin/cms',
+  '/admin/reports/demand-supply',
+  '/admin/analytics/category-volume'
 ];
 
 const isSidebarRouteActive = (targetPath: string | undefined, pathname?: string | null, currentPathWithQuery?: string) => {
@@ -244,13 +248,15 @@ const SidebarNavLink = memo(function SidebarNavLink({
   isActive,
   isCollapsed,
   onClose,
-  count
+  count,
+  isChild = false
 }: {
   item: SidebarItem;
   isActive: boolean;
   isCollapsed: boolean;
   onClose: () => void;
   count?: number;
+  isChild?: boolean;
 }) {
   const path = item.path;
   const handlePreload = useCallback(() => {
@@ -272,27 +278,29 @@ const SidebarNavLink = memo(function SidebarNavLink({
       onMouseEnter={handlePreload}
       onFocus={handlePreload}
       title={isCollapsed ? item.label : undefined}
-      className={cn("relative flex items-center gap-3 rounded-md transition-all duration-200 group",
-        isCollapsed ? "lg:justify-center lg:px-0 px-3 py-2.5 h-11" : "px-3 py-2.5",
+      className={cn("relative flex items-center gap-2.5 rounded-md transition-all duration-200 group",
+        isCollapsed ? "lg:justify-center lg:px-0 px-3 py-2.5 h-11" : isChild ? "px-2.5 py-1.5" : "px-3 py-2",
         isActive
           ? "bg-white/10 text-white"
-          : "text-white/70 hover:bg-white/5 hover:text-white"
+          : isChild
+          ? "text-white/65 hover:bg-white/5 hover:text-white"
+          : "text-white/80 hover:bg-white/5 hover:text-white"
       )}
     >
       {isActive && (
-        <span className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-r bg-[#c8a45c]" aria-hidden="true" />
+        <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r bg-[#c8a45c]" aria-hidden="true" />
       )}
-      <Icon className={cn("h-4 w-4 shrink-0 transition-transform group-hover:scale-110", isActive ? "text-[#c8a45c]" : "text-white/60 group-hover:text-white")} />
-      <span className={cn("text-sm font-medium truncate", isCollapsed && "lg:hidden")}>{item.label}</span>
+      <Icon className={cn("shrink-0 transition-transform group-hover:scale-110", isChild ? "h-3.5 w-3.5" : "h-4 w-4", isActive ? "text-[#c8a45c]" : isChild ? "text-white/50 group-hover:text-white" : "text-white/70 group-hover:text-white")} />
+      <span className={cn("leading-snug break-words", isChild ? "text-[12px] font-normal" : "text-[13px] font-semibold", isCollapsed && "lg:hidden")}>{item.label}</span>
       {count !== undefined && count > 0 && !isCollapsed && (
         <span className={cn(
-          "ml-auto text-[10px] font-black px-1.5 py-0.5 rounded-full flex items-center justify-center min-w-[20px] h-[20px] transition-colors duration-200",
+          "ml-auto text-[10px] font-black px-1.5 py-0.5 rounded-full flex items-center justify-center min-w-[20px] h-[20px] transition-colors duration-200 shrink-0",
           isActive ? "bg-white text-[#0b2447] shadow-sm" : "bg-white/10 text-white/70 group-hover:bg-white/20 group-hover:text-white"
         )}>
           {count}
         </span>
       )}
-      {isActive && (count === undefined || count <= 0) && <ChevronRight className={cn("ml-auto h-3 w-3 text-[#c8a45c]", isCollapsed && "lg:hidden")} />}
+      {isActive && (count === undefined || count <= 0) && <ChevronRight className={cn("ml-auto h-3 w-3 shrink-0 text-[#c8a45c]", isCollapsed && "lg:hidden")} />}
     </Link>
   );
 });
@@ -342,18 +350,18 @@ const SidebarNavGroup = memo(function SidebarNavGroup({
         aria-expanded={isOpen}
         aria-controls={groupId}
         className={cn(
-          "flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-[10px] font-black uppercase tracking-[0.16em] transition-colors",
-          active ? "bg-white/10 text-white" : "text-white/45 hover:bg-white/5 hover:text-white",
+          "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13px] font-semibold transition-colors",
+          active ? "bg-white/10 text-white" : "text-white/80 hover:bg-white/5 hover:text-white",
           isCollapsed && "lg:justify-center lg:px-0"
         )}
         title={isCollapsed ? item.label : undefined}
       >
-        <Icon className={cn("h-4 w-4 shrink-0", active ? "text-[#c8a45c]" : "text-white/45")} />
-        <span className={cn(isCollapsed && "lg:hidden")}>{item.label}</span>
-        <ChevronDown className={cn("ml-auto h-3 w-3 transition-transform", isOpen && "rotate-180", isCollapsed && "lg:hidden")} />
+        <Icon className={cn("h-4 w-4 shrink-0", active ? "text-[#c8a45c]" : "text-white/70")} />
+        <span className={cn("leading-snug break-words", isCollapsed && "lg:hidden")}>{item.label}</span>
+        <ChevronDown className={cn("ml-auto h-3.5 w-3.5 shrink-0 transition-transform", isOpen && "rotate-180", isCollapsed && "lg:hidden")} />
       </button>
       {isOpen && (
-        <div id={groupId} className={cn("space-y-1", !isCollapsed && "pl-3")}>
+        <div id={groupId} className={cn("space-y-0.5", !isCollapsed && "ml-4 border-l border-white/15 pl-2.5")}>
           {children.map(child => (
             <SidebarNavLink
               key={`${item.label}-${child.label}-${child.path || ''}`}
@@ -361,6 +369,7 @@ const SidebarNavGroup = memo(function SidebarNavGroup({
               isActive={isSidebarRouteActive(child.path, pathname, currentPathWithQuery)}
               isCollapsed={isCollapsed}
               onClose={onClose}
+              isChild={true}
               count={child.path ? counts?.[child.path] : undefined}
             />
           ))}
@@ -520,7 +529,9 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
     { label: 'Marketplace Control', path: '/master-admin/marketplace', icon: ShoppingCart, roles: ['master_admin'], permission: 'company.manage' },
     { label: 'Orders & Delivery', path: '/master-admin/orders', icon: Truck, roles: ['master_admin'], permission: 'company.manage' },
     { label: 'Payments & Escrow', path: '/master-admin/payments', icon: CreditCard, roles: ['master_admin'], permission: 'company.manage' },
+    { label: 'Executive MIS Reports', path: '/admin/reports', icon: FileBarChart, roles: ['master_admin'], permission: 'company.manage' },
     { label: 'Reports & Data Export', path: '/master-admin/exports', icon: BarChart3, roles: ['master_admin'], permission: 'company.manage' },
+    { label: 'Demand & Supply', path: '/admin/reports/demand-supply', icon: BarChart3, roles: ['master_admin'], permission: 'company.manage' },
     { label: 'Branding & Homepage', path: '/master-admin/branding', icon: Images, roles: ['master_admin'], permission: 'company.manage' },
     { label: 'Email Setup', path: '/master-admin/email', icon: Mail, roles: ['master_admin'], permission: 'company.manage' },
     { label: 'Audit Logs', path: '/master-admin/audit', icon: FileText, roles: ['master_admin'], permission: 'company.manage' },
@@ -549,7 +560,8 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
       { label: 'Organizations', path: '/admin/organizations', icon: Building2, roles: ['admin'] },
       { label: 'Roles & Permissions', path: '/admin/rbac', icon: ShieldCheck, roles: ['admin'] },
     ] },
-    { label: 'Reports', path: '/admin/reports', icon: BarChart3, roles: ['admin'], featureCode: 'reports-mis' },
+    { label: 'Reports', path: '/admin/reports', icon: FileBarChart, roles: ['admin'] },
+    { label: 'Demand & Supply', path: '/admin/reports/demand-supply', icon: BarChart3, roles: ['admin'] },
     { label: 'Category Volume Analysis', path: '/admin/analytics/category-volume', icon: Layers, roles: ['admin'] },
     { label: 'Compliance', path: '/admin/compliance-rules', icon: ShieldCheck, roles: ['admin'] },
     // Buyer Marketplace
@@ -1190,8 +1202,9 @@ export function Header({ onMenuClick, onSidebarToggle, isSidebarCollapsed }: Hea
           <button
             suppressHydrationWarning
             onClick={onSidebarToggle}
-            className="hidden lg:flex p-2 -ml-2 text-slate-400 hover:text-[#0b2447] hover:bg-slate-50 rounded-lg transition-colors"
+            className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50/80 text-slate-600 hover:text-[#0b2447] hover:bg-slate-100 hover:border-slate-300 shadow-2xs transition-colors"
             title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {isSidebarCollapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
           </button>

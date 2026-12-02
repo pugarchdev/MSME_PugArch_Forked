@@ -441,6 +441,8 @@ export function DeliveryListPage({ scope = 'all', title, subtitle }: Props) {
       {/* ── Search + Filter + View Toggle Toolbar ── */}
       <div className="rounded-[18px] border border-slate-200/90 bg-white p-3 shadow-sm">
         <ResponsiveFilterBar
+          singleRowDesktop={true}
+          searchWrapperClassName="flex-1 min-w-[180px]"
           activeFilterCount={(statusFilter !== 'All Statuses' ? 1 : 0) + (orderFilter !== 'All Orders' ? 1 : 0) + (carrierFilter !== 'All Carriers' ? 1 : 0) + (amountFilter !== 'All Values' ? 1 : 0) + (expectedDateFilter !== 'All Dates' ? 1 : 0)}
           searchInput={
             <div className="relative w-full">
