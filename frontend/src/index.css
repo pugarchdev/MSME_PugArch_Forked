@@ -73,15 +73,19 @@ main .max-w-7xl {
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
+
 .pl-safe {
   padding-left: env(safe-area-inset-left, 0px);
 }
+
 .pr-safe {
   padding-right: env(safe-area-inset-right, 0px);
 }
+
 .mb-safe {
   margin-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -90,6 +94,7 @@ main .max-w-7xl {
 input[type=number] {
   -moz-appearance: textfield;
 }
+
 input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -147,8 +152,10 @@ button {
 /* Make placeholders lighter to distinguish them from filled values */
 input::placeholder,
 textarea::placeholder {
-  color: rgba(107, 114, 128, 0.5); /* lighter slate/gray */
-  opacity: 1; /* Reset default Firefox opacity if needed, ensuring our color is applied as is */
+  color: rgba(107, 114, 128, 0.5);
+  /* lighter slate/gray */
+  opacity: 1;
+  /* Reset default Firefox opacity if needed, ensuring our color is applied as is */
 }
 
 input::-webkit-input-placeholder,
@@ -210,6 +217,7 @@ input[type="radio"] {
 }
 
 @media (max-width: 640px) {
+
   :root,
   html {
     font-size: 12px !important;
@@ -225,17 +233,42 @@ input[type="radio"] {
     font-size: 16px !important;
   }
 
-  h1 { font-size: 1.2rem; }
-  h2 { font-size: 1.05rem; }
-  h3 { font-size: 0.95rem; }
+  h1 {
+    font-size: 1.2rem;
+  }
 
-  .page { gap: 0.65rem; }
-  .page-header { padding-bottom: 0.5rem; gap: 0.35rem; }
-  .soft-surface { border-radius: 1rem; }
-  .table-shell { border-radius: 1rem; }
-  .table-shell-scroller { padding: 0.25rem; }
+  h2 {
+    font-size: 1.05rem;
+  }
 
-  label { font-size: 10px; }
+  h3 {
+    font-size: 0.95rem;
+  }
+
+  .page {
+    gap: 0.65rem;
+  }
+
+  .page-header {
+    padding-bottom: 0.5rem;
+    gap: 0.35rem;
+  }
+
+  .soft-surface {
+    border-radius: 1rem;
+  }
+
+  .table-shell {
+    border-radius: 1rem;
+  }
+
+  .table-shell-scroller {
+    padding: 0.25rem;
+  }
+
+  label {
+    font-size: 10px;
+  }
 
   .dashboard-main {
     padding: 0.5rem !important;
@@ -274,6 +307,7 @@ input[type="radio"] {
 }
 
 @media (hover: none) and (pointer: coarse) {
+
   button:not(:disabled):not([aria-disabled="true"]):hover,
   [role="button"]:not([aria-disabled="true"]):hover {
     translate: 0 0;
@@ -283,6 +317,7 @@ input[type="radio"] {
 
 /* Scale up comfortably on desktop and large / ultrawide monitors */
 @media (min-width: 1024px) {
+
   :root,
   html {
     font-size: 14.5px !important;
@@ -290,6 +325,7 @@ input[type="radio"] {
 }
 
 @media (min-width: 1280px) {
+
   :root,
   html {
     font-size: 15px !important;
@@ -297,10 +333,12 @@ input[type="radio"] {
 }
 
 @media (min-width: 1600px) {
+
   :root,
   html {
     font-size: 15.5px !important;
   }
+
   /* Let page containers breathe on ultrawides */
   main .max-w-6xl,
   main .max-w-7xl {
@@ -400,24 +438,28 @@ input[type="radio"] {
 
 /* Light background sidebars (white/gray) */
 .sidebar-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(18, 51, 95, 0.15); /* Subtle navy */
+  background-color: rgba(18, 51, 95, 0.15);
+  /* Subtle navy */
   border-radius: 9999px;
   border: none;
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(18, 51, 95, 0.35); /* Stronger navy on hover */
+  background-color: rgba(18, 51, 95, 0.35);
+  /* Stronger navy on hover */
 }
 
 /* Dark background sidebars (deep navy) */
 .sidebar-scroll-dark::-webkit-scrollbar-thumb {
-  background-color: rgba(203, 213, 225, 0.2); /* Subtle translucent slate */
+  background-color: rgba(203, 213, 225, 0.2);
+  /* Subtle translucent slate */
   border-radius: 9999px;
   border: none;
 }
 
 .sidebar-scroll-dark::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(203, 213, 225, 0.35); /* More visible on hover */
+  background-color: rgba(203, 213, 225, 0.35);
+  /* More visible on hover */
 }
 
 /* Firefox sidebar fallback */
@@ -426,6 +468,7 @@ input[type="radio"] {
     scrollbar-width: thin;
     scrollbar-color: rgba(18, 51, 95, 0.15) transparent;
   }
+
   .sidebar-scroll-dark {
     scrollbar-width: thin;
     scrollbar-color: rgba(203, 213, 225, 0.2) transparent;
@@ -666,7 +709,7 @@ textarea.soft-field {
   color: #0f172a !important;
   border: 1px solid var(--toast-border) !important;
   border-radius: 14px !important;
-  box-shadow: 
+  box-shadow:
     0 16px 36px -12px rgba(15, 23, 42, 0.12),
     0 4px 12px -4px rgba(15, 23, 42, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
@@ -787,7 +830,7 @@ textarea.soft-field {
 }
 
 /* Loading Spinner - perfectly centered inside 32px icon box */
-[data-sonner-toast] [data-icon] > div,
+[data-sonner-toast] [data-icon]>div,
 [data-sonner-toast] [data-icon] .sonner-loading-wrapper,
 [data-sonner-toast] [data-icon] .sonner-loading-spinner,
 [data-sonner-toast] [data-icon] .sonner-loader,
@@ -854,6 +897,7 @@ textarea.soft-field {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -861,9 +905,21 @@ textarea.soft-field {
 }
 
 @keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-4px); }
-  40%, 80% { transform: translateX(4px); }
+
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
 }
 
 .animate-fade-in-up {
@@ -876,6 +932,7 @@ textarea.soft-field {
 
 /* Accessibility: Support prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
+
   *,
   ::before,
   ::after {
@@ -915,6 +972,7 @@ textarea.soft-field {
   0% {
     transform: translateX(-100%);
   }
+
   100% {
     transform: translateX(200%);
   }
@@ -951,18 +1009,24 @@ textarea.soft-field {
 }
 
 @keyframes float3d {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0px) rotate(0deg);
   }
+
   50% {
     transform: translateY(-12px) rotate(1.5deg);
   }
 }
 
 @keyframes floatReverse3d {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0px) rotate(0deg);
   }
+
   50% {
     transform: translateY(12px) rotate(-1.5deg);
   }
@@ -977,10 +1041,13 @@ textarea.soft-field {
 }
 
 @keyframes pulseGlow {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.4;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.8;
     transform: scale(1.08);
@@ -996,16 +1063,20 @@ textarea.soft-field {
   0% {
     transform: translateX(-100%);
   }
+
   100% {
     transform: translateX(200%);
   }
 }
 
 @keyframes dt-pulse-glow {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: scale(1);
     opacity: 0.85;
   }
+
   50% {
     transform: scale(1.05);
     opacity: 1;
@@ -1017,10 +1088,12 @@ textarea.soft-field {
     transform: scale(0.95);
     opacity: 0.8;
   }
+
   50% {
     transform: scale(1.6);
     opacity: 0;
   }
+
   100% {
     transform: scale(0.95);
     opacity: 0;
@@ -1028,9 +1101,12 @@ textarea.soft-field {
 }
 
 @keyframes dt-bounce-soft {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translateY(0);
   }
+
   50% {
     transform: translateY(-3px);
   }
@@ -1041,6 +1117,7 @@ textarea.soft-field {
     opacity: 0;
     transform: translateY(8px);
   }
+
   100% {
     opacity: 1;
     transform: translateY(0);
@@ -1052,6 +1129,7 @@ textarea.soft-field {
     opacity: 0;
     transform: translateX(-10px);
   }
+
   100% {
     opacity: 1;
     transform: translateX(0);
@@ -1062,6 +1140,7 @@ textarea.soft-field {
   0% {
     background-position: -200% 0;
   }
+
   100% {
     background-position: 200% 0;
   }
@@ -1079,12 +1158,10 @@ textarea.soft-field {
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.55) 50%,
-    transparent 100%
-  );
+  background: linear-gradient(90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.55) 50%,
+      transparent 100%);
   animation: dt-shimmer-flow 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
@@ -1123,10 +1200,12 @@ textarea.soft-field {
     transform: scale(0.95);
     opacity: 0.8;
   }
+
   70% {
     transform: scale(1.1);
     opacity: 0;
   }
+
   100% {
     transform: scale(0.95);
     opacity: 0;
@@ -1137,18 +1216,78 @@ textarea.soft-field {
   animation: dt-pulse-ring 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+@keyframes lifecycle-flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.lifecycle-flow-line {
+  stroke-dasharray: 7 5;
+  animation: lifecycle-flow-dash 1s linear infinite;
+}
+
+@keyframes portal-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.portal-panel-enter {
+  animation: portal-panel-enter 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.portal-3d-card {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+  box-shadow: 0 4px 0 0 rgba(148, 163, 184, 0.22), 0 10px 20px -8px rgba(15, 23, 42, 0.1);
+}
+
+.portal-3d-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 7px 0 0 rgba(18, 51, 95, 0.16), 0 16px 28px -8px rgba(18, 51, 95, 0.18);
+}
+
+.portal-3d-active {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 0 0 #1e1b4b, 0 16px 28px -8px rgba(18, 51, 95, 0.38);
+}
+
+.portal-3d-btn {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease, background-color 150ms ease;
+  box-shadow: 0 3px 0 0 rgba(15, 23, 42, 0.22);
+}
+
+.portal-3d-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 0 rgba(15, 23, 42, 0.26);
+}
+
+.portal-3d-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 0 rgba(15, 23, 42, 0.22);
+}
+
 @media (prefers-reduced-motion: reduce) {
+
   .dt-shimmer-bar::after,
   .dt-pulse-glow,
   .dt-pulse-ring,
   .dt-radar-beacon::before,
   .dt-bounce-soft,
   .dt-fade-in-up,
-  .dt-slide-in {
+  .dt-slide-in,
+  .lifecycle-flow-line,
+  .portal-panel-enter {
     animation: none !important;
   }
+  .portal-3d-card,
+  .portal-3d-btn {
+    transition: none !important;
+    transform: none !important;
+  }
 }
-
-
-
-

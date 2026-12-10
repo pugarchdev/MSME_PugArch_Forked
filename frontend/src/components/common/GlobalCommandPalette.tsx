@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { GLOSSARY_DICTIONARY } from './ProcurementGlossaryTooltip';
 import { cn } from '../../lib/utils';
+import { isShgUser } from '../../lib/shg';
 import { useAuth } from '../../hooks/useAuth';
 
 interface PaletteAction {
@@ -75,6 +76,7 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
   }, [isOpen, onClose]);
 
   // Generate actions
+  const isShgAccount = isShgUser(user);
   const baseActions = useMemo<PaletteAction[]>(() => {
     const actions: PaletteAction[] = [
       {
@@ -84,7 +86,7 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
         subtitle: 'Main hub for key indicators, active items, and quick tasks',
         badge: 'General',
         icon: LayoutDashboard,
-        onSelect: () => router.push('/dashboard')
+        onSelect: () => router.push(user?.role === 'master_admin' ? '/master-admin' : isShgAccount ? '/shg/dashboard' : '/dashboard')
       },
       {
         id: 'action-create-rfq',
@@ -114,7 +116,7 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
         badge: 'Seller',
         roles: ['seller', 'shg', 'admin', 'master_admin'],
         icon: Sparkles,
-        onSelect: () => router.push('/seller/opportunities')
+        onSelect: () => router.push(isShgAccount ? '/shg/opportunities' : '/seller/opportunities')
       },
       {
         id: 'action-seller-bids',
@@ -124,7 +126,7 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
         badge: 'Seller',
         roles: ['seller', 'shg', 'admin', 'master_admin'],
         icon: Gavel,
-        onSelect: () => router.push('/seller/bids')
+        onSelect: () => router.push(isShgAccount ? '/shg/bids' : '/seller/bids')
       },
       {
         id: 'action-orders',
@@ -153,16 +155,28 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
         icon: Building2,
         onSelect: () => {
           if (user?.role === 'buyer') router.push('/buyer/profile');
-          else if (user?.role === 'seller' || user?.role === 'shg') router.push('/seller/settings');
+          else if (isShgAccount) router.push('/shg/settings');
+          else if (user?.role === 'seller') router.push('/seller/settings');
           else router.push('/profile');
         }
       },
       {
+        id: 'user-guide',
+        category: 'Help',
+        title: 'User Guide & Portal Documentation',
+        subtitle: 'Interactive role workflows, procurement methods, architectural invariants, and RBAC guide',
+        badge: 'Guide',
+        roles: ['buyer', 'seller', 'shg', 'admin', 'master_admin'],
+        icon: BookOpen,
+        onSelect: () => router.push('/user-guide')
+      },
+      {
         id: 'help-center',
         category: 'Help',
-        title: 'Help Center & Documentation',
-        subtitle: 'User guides, procurement FAQs, and platform assistance',
+        title: 'Help & Support Center',
+        subtitle: 'Standard operating procedures, policy PDFs, FAQs, and grievance desk',
         badge: 'Support',
+        roles: ['buyer', 'seller', 'shg', 'admin', 'master_admin'],
         icon: HelpCircle,
         onSelect: () => router.push('/help')
       }
@@ -184,7 +198,7 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
     });
 
     return actions;
-  }, [router, user]);
+  }, [router, user, isShgAccount]);
 
   // Filter actions based on query and user role
   const filteredActions = useMemo(() => {
@@ -192,8 +206,9 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
     const userRole = user?.role;
 
     return baseActions.filter((item) => {
-      if (item.roles && userRole && !item.roles.includes(userRole)) {
-        return false;
+      if (item.roles && userRole) {
+        const hasRole = item.roles.includes(userRole) || (isShgAccount && (item.roles.includes('shg') || item.roles.includes('seller')));
+        if (!hasRole) return false;
       }
       if (!q) {
         return item.category !== 'Glossary';
@@ -205,7 +220,7 @@ export default function GlobalCommandPalette({ isOpen, onClose }: GlobalCommandP
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [baseActions, query, user]);
+  }, [baseActions, query, user, isShgAccount]);
 
   // Ensure selected index stays in bounds
   useEffect(() => {

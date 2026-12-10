@@ -273,6 +273,8 @@ export const routeLoaders: Record<string, () => Promise<unknown>> = {
   '/approvals': () => import('./features/approvals/pages/ApprovalQueuePage'),
   '/buyer/procurement/approvals': () => import('./features/approvals/pages/ApprovalQueuePage'),
   '/cart/approvals': () => import('./features/cart/pages/CartApprovalPage'),
+  '/help': () => import('./views/HelpPage'),
+  '/user-guide': () => import('./views/PortalDocumentation'),
 };
 
 export const preloadRoute = (path: string) => {
@@ -1015,6 +1017,7 @@ export default function App({
         '/notifications',
         '/settings',
         '/help',
+        '/user-guide',
         '/orders/tracking',
         '/tracking',
         '/delivery',

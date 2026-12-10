@@ -46,6 +46,7 @@ import {
   PlusCircle,
   ClipboardList,
   BookOpen,
+  HelpCircle,
   Images,
   Trophy,
   Gavel,
@@ -158,6 +159,7 @@ const preloadRegistry: Record<string, () => Promise<any>> = {
   '/buyer/profile': () => import('../../views/BuyerProfile'),
   '/admin/analytics/category-volume': () => import('../../features/reports/pages/CategoryVolumeAnalysisPage'),
   '/help': () => import('../../views/HelpPage'),
+  '/user-guide': () => import('../../views/PortalDocumentation'),
   '/profile': () => import('../../views/Profile'),
 };
 
@@ -215,7 +217,9 @@ const ALL_MENU_PATHS = [
   '/orders/delivery-confirmation',
   '/orders/tracking',
   '/grn',
-  '/admin/cms'
+  '/admin/cms',
+  '/user-guide',
+  '/help'
 ];
 
 const isSidebarRouteActive = (targetPath: string | undefined, pathname?: string | null, currentPathWithQuery?: string) => {
@@ -236,7 +240,7 @@ const isSidebarRouteActive = (targetPath: string | undefined, pathname?: string 
     return false;
   }
 
-  return currentPathWithQuery === targetBase || Boolean(targetBase && pathname.startsWith(`${targetBase}/`));
+  return pathname === targetBase || Boolean(targetBase && pathname.startsWith(`${targetBase}/`));
 };
 
 const SidebarNavLink = memo(function SidebarNavLink({
@@ -621,10 +625,10 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
 
     // Common items
     { label: 'Notifications', path: '/settings/notifications', icon: Bell, roles: ['buyer', 'seller', 'admin', 'shg', 'master_admin'], permission: 'dashboard.view' },
-    { label: 'Help', path: '/help', icon: BookOpen, roles: ['buyer', 'seller', 'admin', 'shg', 'master_admin'], permission: 'dashboard.view' },
+    { label: 'User Guide', path: '/user-guide', icon: BookOpen, roles: ['buyer', 'seller', 'admin', 'shg', 'master_admin'] },
+    { label: 'Help', path: '/help', icon: HelpCircle, roles: ['buyer', 'seller', 'admin', 'shg', 'master_admin'] },
     { label: 'Onboarding Hub', path: isShgAccount ? '/shg/onboarding' : (user ? getSellerPortalPath(user) : '/seller/onboarding'), icon: Store, roles: ['seller', 'shg'] },
     { label: 'Onboarding Hub', path: '/buyer/onboarding', icon: Building2, roles: ['buyer'] },
-    // { label: 'User Guide', path: '/user-guide', icon: BookOpen, roles: ['admin'] },
   ], [isShgAccount, user]);
 
   const isAllowed = useCallback((item: SidebarItem) => {
