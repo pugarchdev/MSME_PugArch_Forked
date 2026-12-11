@@ -33,6 +33,7 @@ import { isShgUser } from '../lib/shg';
 import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
 import type { DocumentPreview } from '../lib/files';
 import { cn } from '../lib/utils';
+import { preloadRoute } from '../App';
 import { MarketplaceFooter } from '../features/marketplace/components/MarketplaceFooter';
 
 type RoleKey = 'buyer' | 'seller' | 'shg' | 'admin';
@@ -483,18 +484,21 @@ function canAccessHref(href: string, user: any, isShg: boolean): boolean {
   const role = String(user.role || '').toLowerCase();
   if (clean.startsWith('/master-admin')) return role === 'master_admin';
   if (clean.startsWith('/admin')) {
-    return role === 'admin' || (role === 'master_admin' && clean === '/admin/disputes');
+    return (
+      role === 'admin' ||
+      (role === 'master_admin' &&
+        (clean === '/admin/disputes' || clean === '/admin/reports' || clean.startsWith('/admin/analytics')))
+    );
   }
   if (clean.startsWith('/buyer/')) return role === 'buyer';
   if (clean.startsWith('/shg/')) return role === 'shg' || isShg;
-  if (clean === '/seller/onboarding') return role === 'seller' && !isShg;
-  if (clean.startsWith('/seller/')) return role === 'seller' || role === 'shg' || isShg;
+  if (clean.startsWith('/seller/')) return role === 'seller' && !isShg;
 
   if (['/cart', '/cart/approvals'].includes(clean)) return role === 'buyer';
   if (clean === '/approvals') return ['buyer', 'admin', 'master_admin'].includes(role);
-  if (['/orders', '/grn'].includes(clean)) return ['buyer', 'seller', 'shg', 'admin'].includes(role);
+  if (['/orders', '/grn'].includes(clean)) return ['buyer', 'seller', 'shg', 'admin', 'master_admin'].includes(role);
   if (clean === '/payments' || clean.startsWith('/payments/') || clean === '/escrow') {
-    return ['buyer', 'seller', 'shg', 'admin'].includes(role);
+    return ['buyer', 'seller', 'shg', 'admin', 'master_admin'].includes(role);
   }
   if (clean === '/reports') return ['buyer', 'seller', 'shg'].includes(role);
   if (['/org/team', '/dashboard', '/settings/notifications', '/profile'].includes(clean)) return true;
@@ -551,7 +555,7 @@ function getStageActionHref(stageId: string, scope: ScopeKey, isMasterAdmin: boo
   }
   if (scope === 'buyer') {
     if (stageId === 'award-offered' || stageId === 'award-accepted') return { href: '/buyer/my-procurements', label: 'My Procurements' };
-    if (stageId === 'po-generated' || stageId === 'po-accepted') return { href: '/orders', label: 'Purchase Orders' };
+    if (stageId === 'po-generated' || stageId === 'po-accepted') return { href: '/buyer/orders', label: 'Purchase Orders' };
     if (stageId === 'dispatch-prc' || stageId === 'grn-48h') return { href: '/grn', label: 'Inspect & Issue GRN' };
     if (stageId === 'tax-invoice' || stageId === 'settlement-45d') return { href: '/buyer/payments', label: 'Payments & Escrow' };
   }
@@ -595,7 +599,9 @@ export default function PortalDocumentation() {
     if (detectedRole === 'seller' || detectedRole === 'shg') return 'award-accepted';
     return LIFECYCLE_STAGES[0].id;
   });
-  const [isFlowPlaying, setIsFlowPlaying] = useState(true);
+  const [isFlowPlaying, setIsFlowPlaying] = useState(() =>
+    typeof window !== 'undefined' ? !window.matchMedia('(prefers-reduced-motion: reduce)').matches : true
+  );
   const [isFlowHovered, setIsFlowHovered] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<DocumentPreview | null>(null);
 
@@ -637,7 +643,7 @@ export default function PortalDocumentation() {
   // Intelligently role-filtered & sorted PDF User Guide Manuals
   const roleScopedPdfManuals = useMemo(() => {
     const roleMatched =
-      effectiveScope === 'all' || effectiveScope === 'admin'
+      effectiveScope === 'all'
         ? USER_GUIDE_PDF_MANUALS
         : USER_GUIDE_PDF_MANUALS.filter((m) => m.roles.includes(effectiveScope));
 
@@ -787,34 +793,16 @@ export default function PortalDocumentation() {
     }
   }, []);
 
-  const dashboardHomeHref = isMasterAdmin ? '/master-admin' : isShg ? '/shg/dashboard' : '/dashboard';
-
-  const activeBadgeLabel = useMemo(() => {
-    if (detectedRole === 'admin') return isMasterAdmin ? 'Master Admin' : 'Admin / DIC';
-    if (detectedRole === 'shg') return 'SHG Federation';
-    if (detectedRole === 'seller') return 'Seller (MSME)';
-    if (detectedRole === 'buyer') return 'Buyer';
-    return `Preview: ${currentRoleGuide.shortLabel}`;
-  }, [detectedRole, isMasterAdmin, currentRoleGuide.shortLabel]);
-
-  const headerTitle = useMemo(() => {
-    if (effectiveScope === 'all') return 'Enterprise Procurement Operating Guide';
-    return `${currentRoleGuide.shortLabel} Operating Guide`;
-  }, [effectiveScope, currentRoleGuide.shortLabel]);
-
-  const headerSubtitle = useMemo(() => {
-    if (effectiveScope === 'all') {
-      return 'Complete reference across Buyer, Seller, SHG & Admin manuals, procurement methods & lifecycle.';
-    }
-    return currentRoleGuide.subtitle;
-  }, [effectiveScope, currentRoleGuide.subtitle]);
-
   const renderActionControl = (href: string, label: string, variant: 'primary' | 'subtle' = 'subtle') => {
     const allowed = canAccessHref(href, user, isShg);
     if (allowed) {
       return (
         <Link
           href={href}
+          scroll={false}
+          onMouseEnter={() => preloadRoute(href)}
+          onPointerDown={() => preloadRoute(href)}
+          onFocus={() => preloadRoute(href)}
           className={cn(
             'portal-3d-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f] focus-visible:ring-offset-1',
             variant === 'primary'
@@ -891,42 +879,23 @@ export default function PortalDocumentation() {
           user ? 'w-full pb-6' : 'mx-auto max-w-[1440px] px-4 pt-4 pb-10 sm:px-6 lg:px-8'
         )}
       >
-        {/* 1. Compact Portal-Native Header Bar */}
-        <section
-          aria-labelledby="user-guide-hero-heading"
-          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#12335f] to-indigo-900 px-4 py-3.5 text-white shadow-sm sm:px-6 sm:py-4"
-        >
-          <div className="pointer-events-none absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-white/10 to-transparent" />
-          <div className="relative z-10 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-200">
-                  <BookOpen className="h-4 w-4" aria-hidden="true" />
-                  JSG Smile User Guide
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  {activeBadgeLabel}
-                </span>
-              </div>
-              <h1
-                id="user-guide-hero-heading"
-                className="font-heading text-lg font-extrabold tracking-tight text-white sm:text-xl"
-              >
-                {headerTitle}
+        {/* 1. Compact Toolbar (Title, Search, Print, Help) + Role Switcher (Guest & Admin ONLY) + Tab Bar */}
+        <div className="space-y-2.5 print:hidden">
+          <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BookOpen className="h-4 w-4 shrink-0 text-[#12335f]" aria-hidden="true" />
+              <h1 className="font-heading truncate text-base font-extrabold text-[#12335f] sm:text-lg">
+                {effectiveScope === 'all' ? 'Enterprise Procurement User Guide' : `${currentRoleGuide.shortLabel} User Guide`}
               </h1>
-              <p className="truncate text-xs sm:text-sm font-medium text-indigo-100/85" title={headerSubtitle}>
-                {headerSubtitle}
-              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
-              <div className="relative w-full sm:w-64 lg:w-72">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="relative w-full sm:w-60">
                 <label htmlFor="guide-quick-search" className="sr-only">
                   Search user guide manuals, procurement methods, and lifecycle stages
                 </label>
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
                   aria-hidden="true"
                 />
                 <input
@@ -935,16 +904,16 @@ export default function PortalDocumentation() {
                   value={query}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Search manuals, RFQ, GRN..."
-                  className="h-9 w-full rounded-lg border border-white/20 bg-white pl-9 pr-8 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-white/40"
+                  className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#12335f] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#12335f]/20"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => handleSearchChange('')}
                     aria-label="Clear guide search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-800"
                   >
-                    <X className="h-4 w-4" aria-hidden="true" />
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -952,35 +921,27 @@ export default function PortalDocumentation() {
               <button
                 type="button"
                 onClick={handlePrintGuide}
-                className="portal-3d-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-xs sm:text-sm font-bold text-[#12335f] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="portal-3d-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
               >
-                <Printer className="h-4 w-4" aria-hidden="true" />
+                <Printer className="h-3.5 w-3.5 text-[#12335f]" aria-hidden="true" />
                 <span>Print Guide</span>
               </button>
 
               <Link
                 href="/help"
-                className="portal-3d-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                scroll={false}
+                prefetch
+                onMouseEnter={() => preloadRoute('/help')}
+                onPointerDown={() => preloadRoute('/help')}
+                onFocus={() => preloadRoute('/help')}
+                className="portal-3d-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-[#12335f] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
               >
-                <HelpCircle className="h-4 w-4 text-indigo-200" aria-hidden="true" />
+                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Help &amp; Policies</span>
               </Link>
-
-              {user && (
-                <Link
-                  href={dashboardHomeHref}
-                  className="portal-3d-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <span>Dashboard</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              )}
             </div>
           </div>
-        </section>
 
-        {/* 2. Sub-header: Role Switcher (Guest & Admin ONLY) + Single-Row Tab Bar & Primary Action */}
-        <div className="space-y-2.5 print:hidden">
           {canSwitchScope && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-2xs">
               <span className="text-sm font-bold text-[#12335f]">
@@ -1891,10 +1852,12 @@ export default function PortalDocumentation() {
 
       {!user && <MarketplaceFooter />}
 
-      <DocumentPreviewModal
-        previewDocument={previewDoc}
-        onClose={() => setPreviewDoc(null)}
-      />
+      {previewDoc && (
+        <DocumentPreviewModal
+          previewDocument={previewDoc}
+          onClose={() => setPreviewDoc(null)}
+        />
+      )}
     </>
   );
 }

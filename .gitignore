@@ -115,4 +115,5 @@ QODER.md
 *.md
 docs_extracted*.json
 backend/frontend/
+docs/technical-specifications/
 

@@ -27,7 +27,7 @@ const QUICK_PAGES = (role: string, isShg = false): Result[] => {
         { id: 'p:dashboard', label: 'Dashboard', icon: ArrowRight, href: role === 'master_admin' ? '/master-admin' : isShg ? '/shg/dashboard' : '/dashboard' },
         { id: 'p:create-procurement', label: 'Create Procurement', secondary: 'Start RFQ, large procurement, auction, direct buy, or open requirement', icon: FileText, href: '/buyer/procurement/create', roles: ['buyer'] },
         { id: 'p:seller-opportunities', label: 'New Opportunities', secondary: 'Request quotations, large procurements, requirements, and auctions', icon: FileText, href: `/${supplierPrefix}/opportunities`, roles: ['seller', 'shg'] },
-        { id: 'p:cart', label: 'My Cart', icon: ShoppingCart, href: '/cart', roles: ['buyer', 'seller', 'shg'] },
+        { id: 'p:cart', label: 'My Cart', icon: ShoppingCart, href: '/cart', roles: ['buyer'] },
         { id: 'p:approvals', label: 'Approvals', icon: ArrowRight, href: '/buyer/procurement/approvals', roles: ['buyer'] },
         { id: 'p:grn', label: 'Delivery Confirmation', secondary: 'GRN', icon: ArrowRight, href: '/orders/delivery-confirmation', roles: ['buyer'] },
         { id: 'p:tenders-buyer', label: 'Active Procurements', secondary: 'Large procurements and tenders', icon: FileText, href: '/buyer/my-procurements', roles: ['buyer'] },

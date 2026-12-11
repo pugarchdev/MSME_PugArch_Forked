@@ -99,7 +99,10 @@ export function DocumentPreviewModal({
 
       for (const ep of endpointsToTry) {
         try {
-          const res = await api.fetch(ep, { headers: authHeaders, credentials: 'include', skipCache: true });
+          const isStaticFrontendPath = ep.startsWith('/') && !ep.startsWith('/api/');
+          const res = isStaticFrontendPath
+            ? await fetch(ep, { cache: 'no-store' })
+            : await api.fetch(ep, { headers: authHeaders, credentials: 'include', skipCache: true });
           if (res.ok) {
             const rawBlob = await res.blob();
             if (rawBlob.size > 0) {
@@ -164,7 +167,11 @@ export function DocumentPreviewModal({
           url.includes('GoogleAccessId=')
         );
 
-        if (url && (url.startsWith('blob:') || isCloudSignedUrl)) {
+        const isStaticPublicAsset = Boolean(
+          url && url.startsWith('/') && !url.startsWith('/api/') && !previewDocument.fileId
+        );
+
+        if (url && (url.startsWith('blob:') || isCloudSignedUrl || isStaticPublicAsset)) {
           setResolvedPdfSrc(url);
           setIsPdfLoading(false);
           setPdfLoadError(false);
@@ -208,7 +215,10 @@ export function DocumentPreviewModal({
 
       // Avoid refetching a dead blob: URL
       if (recoveryUrl && !recoveryUrl.startsWith('blob:')) {
-        const res = await api.fetch(recoveryUrl, { skipCache: true });
+        const isStaticFrontendPath = recoveryUrl.startsWith('/') && !recoveryUrl.startsWith('/api/');
+        const res = isStaticFrontendPath
+          ? await fetch(recoveryUrl, { cache: 'no-store' })
+          : await api.fetch(recoveryUrl, { skipCache: true });
         if (res.ok) {
           const rawBlob = await res.blob();
           if (rawBlob.size > 0) {
