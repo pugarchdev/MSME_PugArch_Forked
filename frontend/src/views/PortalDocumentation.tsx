@@ -1,589 +1,1900 @@
-import React, { useMemo, useState } from 'react';
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
   BadgeCheck,
   BookOpen,
-  Building2,
   CheckCircle2,
-  ChevronDown,
+  Clock,
+  CreditCard,
+  Download,
+  ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
-  Filter,
-  Landmark,
+  Gavel,
+  HelpCircle,
+  Lock,
   PackageCheck,
+  Pause,
+  Play,
+  Printer,
+  RotateCcw,
   Search,
   ShieldCheck,
   ShoppingCart,
-  Store,
-  UserCog,
-  Users,
+  Truck,
+  X,
 } from 'lucide-react';
-import { Button } from '../components/ui/button';
-import { ResponsiveFilterBar } from '../components/ui/ResponsiveFilterBar';
+import { useAuth } from '../hooks/useAuth';
+import { isShgUser } from '../lib/shg';
+import { DocumentPreviewModal } from '../components/DocumentPreviewModal';
+import type { DocumentPreview } from '../lib/files';
 import { cn } from '../lib/utils';
+import { MarketplaceFooter } from '../features/marketplace/components/MarketplaceFooter';
 
-import { type SortDirection } from '../features/shared/SortableHeader';
-import { DataTable, type ColumnDef } from '../components/ui/data-table';
-
-type RoleKey = 'admin' | 'seller' | 'buyer';
-type SortKey = 'role' | 'module' | 'permission' | 'duty' | 'example';
-
-interface WorkflowStep {
-  title: string;
-  action: string;
-  example: string;
-}
+type RoleKey = 'buyer' | 'seller' | 'shg' | 'admin';
+type ScopeKey = RoleKey | 'all';
+type SectionTabId = 'workflows' | 'procurement';
 
 interface RoleGuide {
   id: RoleKey;
+  shortLabel: string;
   title: string;
-  icon: React.ComponentType<{ className?: string }>;
-  summary: string;
-  entryPath: string;
-  registrationPath: string;
-  onboarding: WorkflowStep[];
-  dailyWorkflow: WorkflowStep[];
+  subtitle: string;
 }
 
-interface ProcurementFlow {
-  type: string;
+interface ProcurementMethod {
+  id: 'direct' | 'rfq' | 'era' | 'tender' | 'rfp' | 'rate_contract';
+  method: string;
+  badge: string;
   bestFor: string;
+  reachAndPackets: string;
+  evaluationAndCycle: string;
+  sellerEligibility: string;
+  shgEligibility: string;
   buyerSteps: string[];
-  sellerSteps: string[];
+  supplierSteps: string[];
+  shgSteps: string[];
   example: string;
 }
 
-interface PermissionRow {
-  role: string;
-  module: string;
-  duty: string;
-  permission: string;
-  example: string;
+interface LifecycleStage {
+  id: string;
+  step: number;
+  code: string;
+  title: string;
+  actor: string;
+  sla: string;
+  summary: string;
+  invariantNote: string;
+  sellerActionLabel?: string;
+  buyerActionLabel?: string;
+  shgActionLabel?: string;
+  sellerGuidance: string;
+  buyerGuidance: string;
+  shgGuidance: string;
+  icon: React.ComponentType<{ className?: string }>;
 }
 
-const roleGuides: RoleGuide[] = [
+interface PdfManualItem {
+  id: string;
+  chapter: string;
+  title: string;
+  summary: string;
+  pagesLabel: string;
+  primaryRole: RoleKey | 'common';
+  roles: RoleKey[];
+  category: string;
+  path: string;
+}
+
+const USER_GUIDE_PDF_MANUALS: PdfManualItem[] = [
   {
-    id: 'admin',
-    title: 'Admin / Platform Operator',
-    icon: ShieldCheck,
-    summary: 'Controls registrations, organization approval, RBAC, compliance, fraud review, delivery supervision, MIS reporting, and catalogue governance.',
-    entryPath: '/admin/onboarding',
-    registrationPath: '/admin/register',
-    onboarding: [
-      {
-        title: 'Create admin account',
-        action: 'Open Admin Control Center, enter official identity details, verify credentials, and submit the registration form.',
-        example: 'Example: A District Industry Centre officer registers with a government email and mobile number to manage MSME approvals.',
-      },
-      {
-        title: 'Complete admin profile and access setup',
-        action: 'Log in, open Admin Console, confirm profile details, and verify assigned administrative scope.',
-        example: 'Example: The officer is assigned to Jharsuguda district procurement monitoring and marketplace governance.',
-      },
-      {
-        title: 'Review organizations and users',
-        action: 'Use Organizations, Users, RBAC Control, and Governance Desk to approve, reject, unlock, or update compliant records.',
-        example: 'Example: Admin approves “Sunrise Fabricators” after checking GST, PAN, Udyam, bank, and address documents.',
-      },
-    ],
-    dailyWorkflow: [
-      {
-        title: 'Monitor registrations and onboarding queues',
-        action: 'Check pending buyer and seller organizations, verify documents, add remarks, and approve or send back for correction.',
-        example: 'Example: A seller upload has a mismatched GST address; admin returns it with a note to upload the current GST certificate.',
-      },
-      {
-        title: 'Maintain role permissions',
-        action: 'Open RBAC Control to map permissions by role and keep access aligned with duties.',
-        example: 'Example: Admin enables tender evaluation permission for a buyer procurement officer but not for a finance-only user.',
-      },
-      {
-        title: 'Track compliance, fraud, delivery, and MIS',
-        action: 'Review fraud alerts, compliance rules, delivery console, payments, escrow, and MIS reports for operational exceptions.',
-        example: 'Example: Admin investigates repeated high-value bid withdrawals before allowing the supplier to participate again.',
-      },
-    ],
+    id: 'uploading-products-seller-catalogue',
+    chapter: '01',
+    title: 'Uploading Products in My Catalogue',
+    summary: '4-step wizard covering product info, HSN/SAC, GST calculation, photos, and publishing.',
+    pagesLabel: '5 Pages • Steps 1–9',
+    primaryRole: 'seller',
+    roles: ['seller'],
+    category: 'Catalogue',
+    path: '/docs/manuals/uploading-products-seller-catalogue.pdf',
   },
   {
-    id: 'seller',
-    title: 'Seller / MSME Supplier',
-    icon: Store,
-    summary: 'Registers a business, completes KYB onboarding, publishes catalogue items, responds to tenders/RFQs, manages POs, delivery, invoices, ratings, and disputes.',
-    entryPath: '/seller/onboarding',
-    registrationPath: '/seller/register',
-    onboarding: [
-      {
-        title: 'Register as seller',
-        action: 'Choose Join as Seller, enter owner/contact details, business identifiers, and secure login credentials.',
-        example: 'Example: “Sunrise Fabricators” signs up using owner mobile, GSTIN, PAN, and Udyam registration details.',
-      },
-      {
-        title: 'Upload business documents',
-        action: 'Open Seller Hub and complete KYB: GST, PAN, Udyam, address proof, bank details, product/service capability, and declarations.',
-        example: 'Example: Seller uploads Udyam certificate, cancelled cheque, workshop address proof, and fabrication category details.',
-      },
-      {
-        title: 'Wait for approval and publish offerings',
-        action: 'After admin approval, add products/services in Marketplace with price, tax, specifications, stock, and delivery terms.',
-        example: 'Example: Seller lists “MS flange plate fabrication” with unit rate, lead time, HSN/SAC, and accepted delivery locations.',
-      },
-    ],
-    dailyWorkflow: [
-      {
-        title: 'Find opportunities',
-        action: 'Open Seller Tenders, Seller RFQ, or Direct Purchase to view buyer demand and eligibility details.',
-        example: 'Example: Seller finds an RFQ for 500 safety helmets with delivery required within 10 days.',
-      },
-      {
-        title: 'Submit quotation or bid',
-        action: 'Review specifications, upload technical/commercial documents, quote price, taxes, delivery dates, and submit before deadline.',
-        example: 'Example: Seller quotes ₹430 per helmet, GST extra, with 7-day dispatch and ISO certificate attached.',
-      },
-      {
-        title: 'Fulfil order and close transaction',
-        action: 'Accept PO, update delivery milestones, submit invoice, respond to inspection/GRN queries, and follow payment/escrow status.',
-        example: 'Example: After GRN acceptance for 500 helmets, seller uploads invoice and tracks escrow release.',
-      },
-    ],
+    id: 'shg-catalogue-and-marketplace-upload',
+    chapter: '01',
+    title: 'SHG Catalogue & Marketplace Upload',
+    summary: 'Step-by-step SHG product listing, HSN/SAC, pricing, media upload, and marketplace visibility.',
+    pagesLabel: '5 Pages • Steps 1–9',
+    primaryRole: 'shg',
+    roles: ['shg'],
+    category: 'SHG Catalogue',
+    path: '/docs/manuals/shg-catalogue-and-marketplace-upload.pdf',
   },
   {
-    id: 'buyer',
-    title: 'Buyer / Procuring Organization',
-    icon: Building2,
-    summary: 'Registers an organization, creates requirements, shops marketplace items, raises RFQs/tenders/direct purchases, evaluates bids, issues POs, records GRN, and manages payments.',
-    entryPath: '/buyer/onboarding',
-    registrationPath: '/buyer/register',
-    onboarding: [
-      {
-        title: 'Register as buyer',
-        action: 'Choose Join as Buyer, enter department/company details, authorized contact, and login credentials.',
-        example: 'Example: “Jharsuguda Plant Stores” registers with procurement head details and official purchase department email.',
-      },
-      {
-        title: 'Complete organization onboarding',
-        action: 'Open Buyer Hub, add statutory details, billing/shipping locations, approval hierarchy, procurement categories, and required documents.',
-        example: 'Example: Buyer configures Stores Officer as requester, Technical Head as reviewer, and Finance Manager as payment approver.',
-      },
-      {
-        title: 'Invite users and define internal roles',
-        action: 'Use Team Management to invite requesters, technical reviewers, approvers, finance users, and goods-receipt users.',
-        example: 'Example: A plant adds three users: requester creates carts, technical reviewer validates specs, and finance releases payment.',
-      },
-    ],
-    dailyWorkflow: [
-      {
-        title: 'Create requirement or cart',
-        action: 'Search marketplace, add items to cart, create requirement, or start RFQ/tender/direct purchase based on value and policy.',
-        example: 'Example: Buyer creates a requirement for 2,000 PPE kits with size mix, delivery schedule, and inspection conditions.',
-      },
-      {
-        title: 'Run approvals and supplier selection',
-        action: 'Send cart for approval, run technical review, compare bids, evaluate vendors, and approve the recommended supplier.',
-        example: 'Example: Technical reviewer rejects non-compliant PPE fabric GSM; procurement selects the lowest technically qualified seller.',
-      },
-      {
-        title: 'Issue PO, receive goods, and pay',
-        action: 'Generate PO, track delivery, create GRN after inspection, process invoice, resolve disputes, and rate seller.',
-        example: 'Example: Buyer receives 1,950 accepted PPE kits, records short delivery in GRN, and pays only accepted quantity.',
-      },
-    ],
+    id: 'products-information-edit-option',
+    chapter: '02',
+    title: 'Editing Product Information',
+    summary: 'Update existing product details, attributes, GST rates, and technical specifications.',
+    pagesLabel: '3 Pages • Steps 1–5',
+    primaryRole: 'seller',
+    roles: ['seller', 'shg'],
+    category: 'Catalogue',
+    path: '/docs/manuals/products-information-edit-option.pdf',
+  },
+  {
+    id: 'remove-products-from-marketplace',
+    chapter: '03',
+    title: 'Disabling & Removing Marketplace Products',
+    summary: 'Disable active listings from My Catalogue and verify INACTIVE status on marketplace.',
+    pagesLabel: '3 Pages • Steps 1–5',
+    primaryRole: 'seller',
+    roles: ['seller', 'shg'],
+    category: 'Catalogue',
+    path: '/docs/manuals/remove-products-from-marketplace.pdf',
+  },
+  {
+    id: 'buyer-procurement-guide',
+    chapter: '01',
+    title: 'Buyer Procurement Creation Guide',
+    summary: 'Complete walkthrough of the 10-step procurement wizard, RFQ/RFP/Tender & e-RA publishing.',
+    pagesLabel: 'Full Guide',
+    primaryRole: 'buyer',
+    roles: ['buyer'],
+    category: 'Procurement',
+    path: '/docs/manuals/buyer-procurement-guide.pdf',
+  },
+  {
+    id: 'add-extra-delivery-address',
+    chapter: '02',
+    title: 'Adding Extra Delivery Addresses',
+    summary: 'Add consignee locations, GST state codes, place of supply, and set primary address.',
+    pagesLabel: '3 Pages • Steps 1–6',
+    primaryRole: 'buyer',
+    roles: ['buyer'],
+    category: 'Administration',
+    path: '/docs/manuals/add-extra-delivery-address.pdf',
+  },
+  {
+    id: 'chat-with-sellers-guide',
+    chapter: '03',
+    title: 'Chatting with Sellers & Quote Requests',
+    summary: 'Search verified suppliers, send quote inquiries, and open direct portal chat threads.',
+    pagesLabel: '4 Pages • Steps 1–7',
+    primaryRole: 'buyer',
+    roles: ['buyer'],
+    category: 'Messaging',
+    path: '/docs/manuals/chat-with-sellers-guide.pdf',
+  },
+  {
+    id: 'stamp-and-signatures-guide',
+    chapter: '04',
+    title: 'Official Stamp & Authorized Signature Setup',
+    summary: 'Upload organization round stamp and authorized signatory image for POs and invoices.',
+    pagesLabel: '3 Pages • Steps 1–6',
+    primaryRole: 'common',
+    roles: ['buyer', 'seller', 'shg'],
+    category: 'Org Branding',
+    path: '/docs/manuals/stamp-and-signatures-guide.pdf',
+  },
+  {
+    id: 'user-roles-and-sub-users',
+    chapter: '05',
+    title: 'Team Management & Sub-User Roles',
+    summary: 'Invite organization team members, assign RBAC role permissions, and send login credentials.',
+    pagesLabel: '4 Pages • Steps 1–5',
+    primaryRole: 'common',
+    roles: ['buyer', 'seller', 'shg', 'admin'],
+    category: 'Team & RBAC',
+    path: '/docs/manuals/user-roles-and-sub-users.pdf',
+  },
+  {
+    id: 'disputes-resolution-guide',
+    chapter: '06',
+    title: 'Raising & Resolving PO Disputes',
+    summary: 'Submit Purchase Order disputes, attach supporting evidence, and notify the counterparty.',
+    pagesLabel: '3 Pages • Steps 1–5',
+    primaryRole: 'common',
+    roles: ['buyer', 'seller', 'shg', 'admin'],
+    category: 'Disputes',
+    path: '/docs/manuals/disputes-resolution-guide.pdf',
   },
 ];
 
-const procurementFlows: ProcurementFlow[] = [
+const SECTION_TABS: Array<{ id: SectionTabId; label: string; shortLabel: string }> = [
+  { id: 'workflows', label: 'User Guide & PDF Manuals', shortLabel: 'User Guide & PDFs' },
+  { id: 'procurement', label: 'Procurement Methods & Lifecycle', shortLabel: 'Procurement & Lifecycle' },
+];
+
+const METHOD_ORDER_BY_SCOPE: Record<ScopeKey, ProcurementMethod['id'][]> = {
+  seller: ['direct', 'rfq', 'era', 'tender', 'rfp', 'rate_contract'],
+  shg: ['direct', 'rfq', 'rate_contract', 'tender', 'rfp', 'era'],
+  buyer: ['direct', 'rfq', 'tender', 'rfp', 'era', 'rate_contract'],
+  admin: ['tender', 'rfq', 'rfp', 'era', 'rate_contract', 'direct'],
+  all: ['direct', 'rfq', 'tender', 'rfp', 'era', 'rate_contract'],
+};
+
+const PROCUREMENT_METHODS: ProcurementMethod[] = [
   {
-    type: 'Marketplace / Catalogue Purchase',
-    bestFor: 'Standard goods or services already listed with clear price, specification, and delivery terms.',
-    buyerSteps: ['Search catalogue', 'Compare sellers', 'Add to cart', 'Route approvals', 'Create PO', 'Record delivery and GRN', 'Process invoice and payment'],
-    sellerSteps: ['Maintain catalogue', 'Confirm PO', 'Dispatch item/service', 'Update delivery', 'Submit invoice', 'Track payment'],
-    example: 'Buyer purchases 50 office chairs from an approved seller catalogue after internal cart approval.',
+    id: 'direct',
+    method: 'Direct Purchase (Catalogue & Cart)',
+    badge: '0–1 Day • Urgent / Standard',
+    bestFor: 'Immediate operational requirements fulfilled directly from verified MSME & SHG catalogues.',
+    reachAndPackets: 'Catalogued verified suppliers • Instant cart requisition with single-vendor PO generation',
+    evaluationAndCycle: 'Published unit rate + GST • CFA approval -> Direct PO (PO-DP-XXXXXX)',
+    sellerEligibility: 'Active DIC-approved MSME profile, Penny-Drop verified bank & active SKU stock/HSN.',
+    shgEligibility: 'DIC-verified SHG profile with published cluster items and joint SHG bank details.',
+    buyerSteps: ['Search marketplace catalogue', 'Add items to cart', 'Pick Address Book consignee', 'Route CFA approval', 'Generate Direct PO'],
+    supplierSteps: ['Keep catalogue pricing & stock updated', 'Accept Direct PO', 'Dispatch with E-Way Bill & Challan', 'Submit GST invoice post-GRN'],
+    shgSteps: ['Keep SHG product stock & unit rate active', 'Accept Direct PO on /shg/orders', 'Dispatch cluster batch', 'Track direct payout on /shg/payments'],
+    example: 'Plant maintenance orders emergency welding rods from a verified local MSME with same-day CFA sign-off.',
   },
   {
-    type: 'RFQ / Quotation Procurement',
-    bestFor: 'Defined requirement where the buyer needs competitive commercial offers from eligible sellers.',
-    buyerSteps: ['Create RFQ', 'Invite or publish to sellers', 'Receive quotations', 'Compare price/tax/delivery', 'Approve quote', 'Issue PO'],
-    sellerSteps: ['Open RFQ', 'Confirm eligibility', 'Submit quotation', 'Clarify if asked', 'Accept PO if awarded'],
-    example: 'Buyer raises RFQ for 500 safety helmets; three sellers quote and the buyer awards to the lowest compliant offer.',
+    id: 'rfq',
+    method: 'RFQ (Request for Quotation)',
+    badge: '5–7 Days • Competitive Quotes',
+    bestFor: 'Defined goods, hardware, and safety consumables needing competitive landed-cost quotes.',
+    reachAndPackets: 'Open to district MSMEs/SHGs or invited pool • Single or Two-Packet (Cover 1 + Cover 2)',
+    evaluationAndCycle: 'Lowest Landed Cost (L1 = Base + GST + Freight) • 100% single-winner award',
+    sellerEligibility: 'Zero EMD • Valid GSTIN, Udyam & category capability match.',
+    shgEligibility: 'Zero EMD • Relaxed turnover/prior-experience criteria for Mission Shakti / NRLM SHGs.',
+    buyerSteps: ['Create RFQ in 10-step wizard', 'Publish to eligible suppliers', 'Answer pre-bid queries', 'Compare landed quotes', 'Award 100% to L1'],
+    supplierSteps: ['Inspect RFQ specs & BOQ', 'Post clarification if needed', 'Submit Cover 1 + Cover 2 quote', 'Accept Award & PO sequentially'],
+    shgSteps: ['Browse preferential RFQs on /shg/opportunities', 'Submit zero-EMD quote (with CRP support)', 'Accept Award & PO', 'Coordinate cluster delivery'],
+    example: 'Buyer issues an RFQ for 500 ISI safety helmets; 4 MSMEs quote and 100% goes to lowest landed L1.',
   },
   {
-    type: 'Tender Procurement',
-    bestFor: 'Higher value, technical, or governed purchases needing formal bid submission, evaluation, and audit trail.',
-    buyerSteps: ['Create tender', 'Publish documents', 'Handle clarifications', 'Open bids', 'Technical evaluation', 'Commercial evaluation', 'Award and generate PO'],
-    sellerSteps: ['Review tender', 'Prepare technical bid', 'Prepare financial bid', 'Submit before deadline', 'Respond to evaluation queries', 'Fulfil award'],
-    example: 'Buyer publishes a tender for plant maintenance services with technical scoring and commercial L1 evaluation.',
+    id: 'era',
+    method: 'Dynamic Reverse Auction (e-RA)',
+    badge: '1–3 Days • Live Price Discovery',
+    bestFor: 'Standardized bulk commodities and packaging where live downward bidding drives best value.',
+    reachAndPackets: 'Pre-qualified bidders auto-enrolled • Anonymized live console showing only L1 & own rank',
+    evaluationAndCycle: 'Decremental live bids • 5-min Anti-Sniping extension • Dynamic L1 locked at 00:00:00',
+    sellerEligibility: 'Zero EMD • Pre-qualified initial quote sets your starting ceiling.',
+    shgEligibility: 'Zero EMD • Eligible after initial technical qualification on standard bulk lots.',
+    buyerSteps: ['Set ceiling, min decrement & duration', 'Monitor live anonymized leaderboard', 'Close auction', 'Award dynamic L1'],
+    supplierSteps: ['Join live console from initial bid', 'Track anonymized L1 & own rank', 'Place compliant decremental bids', 'Accept final L1 Award & PO'],
+    shgSteps: ['Qualify initial technical lot', 'Monitor live anonymized rate with CRP', 'Submit lower decremental rate if viable', 'Accept L1 Award & PO'],
+    example: 'A bid in the final 2 minutes triggers the 5-minute anti-sniping timer so every qualified MSME has fair response time.',
   },
   {
-    type: 'Direct Purchase',
-    bestFor: 'Low-value or policy-approved urgent procurement from approved marketplace vendors.',
-    buyerSteps: ['Select approved item/vendor', 'Record justification', 'Get approval', 'Generate direct PO', 'Track delivery and payment'],
-    sellerSteps: ['Keep availability updated', 'Accept direct PO', 'Deliver quickly', 'Invoice against accepted GRN'],
-    example: 'Buyer directly purchases emergency welding rods from a verified local MSME due to urgent plant repair.',
+    id: 'tender',
+    method: 'Open / Limited Tender',
+    badge: '10–45 Days • Capital & High Value',
+    bestFor: 'High-value public NIT procurement (Open) or pre-vetted specialized fabricators (Limited).',
+    reachAndPackets: 'Mandatory Two-Packet with cryptographic Cover 2 Technical Bias Lock until 100% Cover 1 scrutiny',
+    evaluationAndCycle: 'Cover 1 technical gate -> Unseal qualified Cover 2 -> Comparative Statement L1',
+    sellerEligibility: 'Zero EMD & Zero PBG • Upload Cover 1 ISO/technical proofs + sealed Cover 2 commercial bid.',
+    shgEligibility: 'Zero EMD & Zero PBG • Preferential MSME/SHG consideration with relaxed turnover norms.',
+    buyerSteps: ['Publish NIT / invite pool', 'Issue corrigenda if required', 'Complete 100% Cover 1 scrutiny', 'Sanction CS L1', 'Sequential Award & PO'],
+    supplierSteps: ['Download NIT & spec sheets', 'Upload Cover 1 proofs + locked Cover 2', 'Respond to clarifications', 'Accept Award & PO if L1'],
+    shgSteps: ['Review reserved/preferential NIT', 'Upload SHG docs in Cover 1 + sealed price', 'Respond to DIC/buyer queries', 'Accept Award & PO'],
+    example: 'Disqualified Cover 2 commercial bids remain cryptographically locked; qualified L1 wins 100% with Zero PBG.',
   },
   {
-    type: 'Auction / Live Competitive Event',
-    bestFor: 'Time-bound competitive discovery where pricing or ranking updates live during the event.',
-    buyerSteps: ['Create auction event', 'Invite eligible sellers', 'Monitor live bids', 'Close event', 'Award as per rules'],
-    sellerSteps: ['Join live event', 'Place compliant bids', 'Track rank', 'Confirm final offer if awarded'],
-    example: 'Buyer runs a reverse auction for bulk packaging material and awards after the auction closes.',
+    id: 'rfp',
+    method: 'RFP (Request for Proposal)',
+    badge: '14–21 Days • Services & Works',
+    bestFor: 'Turnkey maintenance, engineering services, catering, housekeeping, and consulting.',
+    reachAndPackets: 'Mandatory Two-Packet (Cover 1 Technical Methodology + Cover 2 Commercial Bid)',
+    evaluationAndCycle: 'QCBS (e.g. 70% Technical + 30% Financial) or Technical Gate + L1',
+    sellerEligibility: 'Zero EMD • Service credentials, manpower/SLA plan in Cover 1 + milestone pricing in Cover 2.',
+    shgEligibility: 'Zero EMD • Ideal for SHG facility catering, tailoring, cleaning & agro-service contracts.',
+    buyerSteps: ['Define SOW & QCBS weights', 'Publish RFP', 'Score Cover 1 proposals', 'Unseal qualified Cover 2', 'Award milestone contract'],
+    supplierSteps: ['Review SOW & QCBS rubric', 'Submit Cover 1 methodology & team proofs', 'Submit sealed Cover 2 price', 'Deliver SLA milestones'],
+    shgSteps: ['Review service scope & SLA checklist', 'Submit SHG capability & staffing plan', 'Submit sealed rate schedule', 'Deliver & log service milestones'],
+    example: 'Buyer scores technical maintenance methodology 70% and financial quote 30% with milestone escrow releases.',
+  },
+  {
+    id: 'rate_contract',
+    method: 'L1 Comparison & Rate Contract',
+    badge: '10–20 Days • Standing Supply',
+    bestFor: '1–2 year annual rate agreements and 4-item catalogue comparisons for recurring consumables.',
+    reachAndPackets: 'Open or limited pool • Fixed unit-rate schedule for periodic drawal POs',
+    evaluationAndCycle: 'Lowest unit landed rate (L1) per schedule item • Standing drawal POs',
+    sellerEligibility: 'Zero EMD • Commit fixed unit rate, HSN/GST & lead-time SLA across contract tenure.',
+    shgEligibility: 'Zero EMD • Predictable monthly drawal orders for SHG uniforms, stationery, or consumables.',
+    buyerSteps: ['Compare up to 4 SKUs or float RC', 'Verify specs & lead time', 'Approve L1 unit rate', 'Issue periodic drawal POs'],
+    supplierSteps: ['Quote sustainable unit rate & SLA', 'Accept Rate Contract award', 'Fulfil drawal POs on demand', 'Invoice per approved GRN'],
+    shgSteps: ['Bid annual unit rate for cluster goods', 'Accept standing Rate Contract', 'Fulfil monthly drawal batches', 'Track direct bank settlements'],
+    example: 'District hospital locks a 12-month Rate Contract for consumables and raises monthly drawal POs at fixed L1 rates.',
   },
 ];
 
-const permissions: PermissionRow[] = [
-  { role: 'Admin', module: 'Users & Organizations', duty: 'Approve, reject, unlock, and supervise portal participants.', permission: 'users:read, users:review, users:unlock, onboarding:review', example: 'Admin approves a buyer organization after checking statutory files.' },
-  { role: 'Admin', module: 'RBAC & Governance', duty: 'Configure permissions, monitor audit signals, and enforce policy.', permission: 'audit:read, compliance:override, role mapping', example: 'Admin grants bid evaluation access only to authorized buyer officers.' },
-  { role: 'Admin', module: 'Marketplace', duty: 'Moderate catalogue, categories, compliance rules, fraud alerts, reports, and delivery console.', permission: 'compliance:read, vendors:read, admin reports', example: 'Admin reviews a suspicious supplier rating spike before action.' },
-  { role: 'Buyer', module: 'Requirements', duty: 'Create purchase requirements, carts, RFQs, tenders, and direct purchase requests.', permission: 'tenders:read, tenders:write, quotations:write', example: 'Requester creates an RFQ for helmets and sends it to approval.' },
-  { role: 'Buyer', module: 'Evaluation & Orders', duty: 'Review bids, approve selected supplier, issue PO, inspect goods, and create GRN.', permission: 'tenders:bids:read, bids:status:write', example: 'Technical reviewer marks one bid non-compliant due to missing certification.' },
-  { role: 'Buyer', module: 'Finance & Closure', duty: 'Verify invoice, release payment/escrow, manage disputes, and rate seller.', permission: 'payment approvals by org role', example: 'Finance releases payment after accepted GRN and invoice match.' },
-  { role: 'Seller', module: 'Onboarding & Catalogue', duty: 'Complete KYB, maintain products/services, prices, taxes, and stock/service capacity.', permission: 'onboarding:write:self, files:write', example: 'Seller updates delivery lead time for fabricated parts from 5 to 7 days.' },
-  { role: 'Seller', module: 'Bidding', duty: 'Read opportunities and submit compliant quotations or tender bids.', permission: 'tenders:read, bids:write, quotations:read', example: 'Seller uploads technical sheet and commercial quote before deadline.' },
-  { role: 'Seller', module: 'Fulfilment', duty: 'Accept PO, update dispatch, upload invoices, respond to GRN disputes, and track payment.', permission: 'delivery update and invoice submit by org role', example: 'Seller marks shipment dispatched and attaches invoice after delivery.' },
+const LIFECYCLE_STAGES: LifecycleStage[] = [
+  {
+    id: 'award-offered',
+    step: 1,
+    code: 'AWARD_OFFERED',
+    title: 'Offer L1 Award',
+    actor: 'Buyer / CFA',
+    sla: 'Sequential Gate 1',
+    summary: 'Buyer sanctions and offers 100% of the contract to the evaluated L1 bidder. No PO is created yet.',
+    invariantNote: 'Standby bidders (L2, L3) stay in QUALIFIED standby status — never prematurely rejected.',
+    buyerActionLabel: 'Offer Award',
+    buyerGuidance: 'Sanction Comparative Statement and send Award Offer to L1. Standby L2/L3 stay ready in case L1 declines.',
+    sellerGuidance: 'You receive an Award Offer notification. Review BOQ, pricing, and delivery schedule before accepting.',
+    shgGuidance: 'SHG President/Secretary receives the Award Offer notification and verifies cluster capacity.',
+    icon: Gavel,
+  },
+  {
+    id: 'award-accepted',
+    step: 2,
+    code: 'AWARD_ACCEPTED',
+    title: 'Accept Award',
+    actor: 'Seller / SHG',
+    sla: 'Instant Fallback Protected',
+    summary: 'Winning MSME or SHG formally accepts the contract award terms on the portal.',
+    invariantNote: 'If L1 declines, the buyer can immediately offer the award to L2 without re-tendering.',
+    sellerActionLabel: 'Accept Award',
+    shgActionLabel: 'Accept Award',
+    sellerGuidance: 'Open My Bids / Orders and click Accept Award to trigger formal Purchase Order compilation.',
+    shgGuidance: 'Open /shg/orders and confirm Accept Award with cluster lead-time readiness.',
+    buyerGuidance: 'Await L1 acceptance; if declined, click Offer to Next Qualified (L2) without re-advertising.',
+    icon: BadgeCheck,
+  },
+  {
+    id: 'po-generated',
+    step: 3,
+    code: 'PO_GENERATED',
+    title: 'Issue Formal PO',
+    actor: 'Buyer / PO Engine',
+    sla: 'Zero PBG • 5% Retention',
+    summary: 'Formal Purchase Order (PO-YYYY-XXXXXX) is issued with BOQ, consignee Address Book gate, and statutory clauses.',
+    invariantNote: 'PBG is waived (Zero PBG); 5% invoice retention and milestone clauses apply automatically.',
+    buyerActionLabel: 'Issue PO',
+    buyerGuidance: 'Verify consignee Address Book details and issue the compiled PO to the winning supplier.',
+    sellerGuidance: 'Inspect the generated PO PDF, consignee gate address, HSN/GST breakdown, and delivery milestones.',
+    shgGuidance: 'Verify batch schedule, consignee delivery address, and zero-PBG terms on the compiled PO.',
+    icon: FileText,
+  },
+  {
+    id: 'po-accepted',
+    step: 4,
+    code: 'PO_ACCEPTED',
+    title: 'Accept Purchase Order',
+    actor: 'Seller / SHG',
+    sla: 'Standby Closure Trigger',
+    summary: 'Winning supplier accepts the PO, locking delivery commitments and closing standby bids cleanly.',
+    invariantNote: 'Only after PO acceptance do standby bidders transition to NOT_SELECTED with closing notices.',
+    sellerActionLabel: 'Accept PO',
+    shgActionLabel: 'Accept PO',
+    sellerGuidance: 'Formally accept the PO so dispatch tracking unlocks and production/fulfillment begins.',
+    shgGuidance: 'Accept the collective PO on /shg/orders to lock cluster production milestones.',
+    buyerGuidance: 'Once supplier accepts the PO, standby bidders close automatically and shipment tracking begins.',
+    icon: CheckCircle2,
+  },
+  {
+    id: 'dispatch-prc',
+    step: 5,
+    code: 'DISPATCH & PRC',
+    title: 'Dispatch & Gate PRC',
+    actor: 'Supplier -> Consignee',
+    sla: 'E-Way Bill & Challan',
+    summary: 'Supplier logs LR/vehicle details, E-Way Bill, and Delivery Challan; buyer gate issues Provisional Receipt (PRC).',
+    invariantNote: 'Every transit milestone (CREATED -> SELLER_ACCEPTED -> DISPATCHED -> DELIVERED) is timestamped.',
+    sellerActionLabel: 'Dispatch & E-Way Bill',
+    shgActionLabel: 'Cluster Dispatch',
+    sellerGuidance: 'Update dispatch status, upload E-Way Bill & Challan in Delivery Management, and confirm gate arrival.',
+    shgGuidance: 'Log cluster dispatch consignment and delivery challan details to receive gate PRC.',
+    buyerGuidance: 'Receiving gate verifies physical arrival and issues Provisional Receipt Certificate (PRC).',
+    icon: Truck,
+  },
+  {
+    id: 'grn-48h',
+    step: 6,
+    code: 'GRN (48h SLA)',
+    title: '48h Inspection & GRN',
+    actor: 'Buyer Consignee',
+    sla: 'Mandatory 48-Hour SLA',
+    summary: 'Buyer consignee inspects goods within 48 hours of gate arrival, recording Accepted and Rejected units.',
+    invariantNote: 'Short or damaged quantities auto-compute adjusted payables and generate a digital Debit Note.',
+    buyerActionLabel: '48h GRN',
+    buyerGuidance: 'Complete physical inspection within 48 hours on /grn, enter accepted/rejected counts, and sign off GRN.',
+    sellerGuidance: 'Track the 48-hour GRN countdown; download the approved GRN certificate to unlock GST invoicing.',
+    shgGuidance: 'Monitor 48-hour GRN verification on /shg/orders; approved GRN unlocks direct settlement billing.',
+    icon: PackageCheck,
+  },
+  {
+    id: 'tax-invoice',
+    step: 7,
+    code: 'TAX_INVOICE',
+    title: 'Submit GST / Bill Invoice',
+    actor: 'Seller / SHG',
+    sla: 'Linked to Approved GRN',
+    summary: 'Supplier submits GST tax invoice (IRN, QR, HSN/SAC) or SHG bill strictly matched to accepted GRN units.',
+    invariantNote: 'Three-way PO-GRN-Invoice matching prevents billing discrepancies and speeds up finance clearance.',
+    sellerActionLabel: 'Dispatch & Invoice',
+    shgActionLabel: 'Submit Bill / Invoice',
+    sellerGuidance: 'Raise GST Tax Invoice against the approved GRN on /seller/invoices with IRN/HSN details.',
+    shgGuidance: 'Submit bill/invoice linked to accepted GRN quantity for direct Finance processing.',
+    buyerGuidance: 'Verify three-way PO -> GRN -> Invoice match before initiating corporate payout or escrow release.',
+    icon: FileCheck2,
+  },
+  {
+    id: 'settlement-45d',
+    step: 8,
+    code: 'SETTLEMENT (45d)',
+    title: '45-Day Direct Payment',
+    actor: 'Buyer Finance -> Supplier',
+    sla: 'Max 45 Days (MSMED Act)',
+    summary: 'Settled directly via Rail A (verified offline NEFT/RTGS/UTR slip) or Rail B (2FA OTP Digital Escrow release).',
+    invariantNote: 'MSMED Act Section 15/16 enforces a 45-day ceiling with 3x RBI Bank Rate interest alerts if overdue.',
+    sellerActionLabel: '45-Day Payment',
+    shgActionLabel: 'Direct Bank Payout',
+    buyerActionLabel: 'Release Escrow',
+    sellerGuidance: 'Confirm UTR reference or escrow settlement in Payments and download settled voucher (<= 45 days).',
+    shgGuidance: 'Verify direct bank credit into the joint SHG savings account on /shg/payments with zero intermediary fees.',
+    buyerGuidance: 'Upload verified NEFT/RTGS UTR slip or authorize 2FA OTP escrow release within 45 days of GRN.',
+    icon: CreditCard,
+  },
 ];
 
-const lifecycleSteps = [
-  { title: 'Registration', detail: 'User selects Admin, Seller, or Buyer registration and submits identity, contact, organization, and credential details.' },
-  { title: 'Onboarding', detail: 'Organization completes statutory, document, category, location, bank, and declaration details.' },
-  { title: 'Admin verification', detail: 'Admin checks documents, sends corrections if required, or approves portal access.' },
-  { title: 'Team setup', detail: 'Buyer/seller organization owners invite users and map internal duties like requester, reviewer, finance, delivery, and approver.' },
-  { title: 'Procurement execution', detail: 'Buyer uses marketplace, RFQ, tender, direct purchase, or auction; seller responds and fulfils awarded orders.' },
-  { title: 'Order-to-payment closure', detail: 'PO, delivery, inspection, GRN, invoice, payment/escrow, dispute, and rating close the transaction with audit history.' },
-];
+function buildRoleGuides(isMasterAdmin: boolean): RoleGuide[] {
+  return [
+    {
+      id: 'seller',
+      shortLabel: 'Seller (MSME)',
+      title: 'Seller / MSME Supplier',
+      subtitle: 'Zero-EMD bidding, flat-category catalogue, sequential Award/PO acceptance, dispatch & 45-day payouts.',
+    },
+    {
+      id: 'shg',
+      shortLabel: 'SHG Federation',
+      title: 'Women SHG Producer Federation',
+      subtitle: 'Mission Shakti / NRLM / OLM onboarding, cluster storefront, preferential tenders & direct SHG payouts.',
+    },
+    {
+      id: 'buyer',
+      shortLabel: 'Buyer',
+      title: 'Buyer / Institutional Procurer',
+      subtitle: '10-step procurement wizard, Technical Bias Lock scrutiny, L1 award, 48h GRN & 45-day escrow settlement.',
+    },
+    {
+      id: 'admin',
+      shortLabel: isMasterAdmin ? 'Master Admin' : 'Admin / DIC',
+      title: isMasterAdmin ? 'Master Admin & System Governance' : 'District Administrator / DIC Officer',
+      subtitle: 'KYB scrutiny, flat-category & RBAC governance, anti-fraud telemetry, dispute arbitration & district MIS.',
+    },
+  ];
+}
+function canAccessHref(href: string, user: any, isShg: boolean): boolean {
+  const clean = href.split('?')[0];
+  const publicPaths = [
+    '/register',
+    '/buyer/register',
+    '/seller/register',
+    '/hershg/register',
+    '/help',
+    '/user-guide',
+    '/marketplace/products',
+    '/marketplace/services',
+    '/marketplace/compare',
+    '/marketplace/benefits',
+  ];
+  if (publicPaths.includes(clean)) return true;
 
-function joinSteps(steps: string[]) {
-  return steps.map((step, index) => `${index + 1}. ${step}`).join(' → ');
+  if (!user) return clean === '/login';
+  if (clean === '/login') return false;
+
+  const role = String(user.role || '').toLowerCase();
+  if (clean.startsWith('/master-admin')) return role === 'master_admin';
+  if (clean.startsWith('/admin')) {
+    return role === 'admin' || (role === 'master_admin' && clean === '/admin/disputes');
+  }
+  if (clean.startsWith('/buyer/')) return role === 'buyer';
+  if (clean.startsWith('/shg/')) return role === 'shg' || isShg;
+  if (clean === '/seller/onboarding') return role === 'seller' && !isShg;
+  if (clean.startsWith('/seller/')) return role === 'seller' || role === 'shg' || isShg;
+
+  if (['/cart', '/cart/approvals'].includes(clean)) return role === 'buyer';
+  if (clean === '/approvals') return ['buyer', 'admin', 'master_admin'].includes(role);
+  if (['/orders', '/grn'].includes(clean)) return ['buyer', 'seller', 'shg', 'admin'].includes(role);
+  if (clean === '/payments' || clean.startsWith('/payments/') || clean === '/escrow') {
+    return ['buyer', 'seller', 'shg', 'admin'].includes(role);
+  }
+  if (clean === '/reports') return ['buyer', 'seller', 'shg'].includes(role);
+  if (['/org/team', '/dashboard', '/settings/notifications', '/profile'].includes(clean)) return true;
+
+  return false;
+}
+
+function roleLabelForPath(href: string): string {
+  const clean = href.split('?')[0];
+  if (clean.startsWith('/master-admin')) return 'Master Admin screen';
+  if (clean.startsWith('/admin')) return 'Admin screen';
+  if (clean.startsWith('/buyer/') || clean === '/cart' || clean === '/approvals') return 'Buyer Portal screen';
+  if (clean.startsWith('/shg/')) return 'SHG Portal screen';
+  if (clean.startsWith('/seller/')) return 'Seller screen';
+  return 'Authenticated screen';
+}
+
+function isStagePrimaryForScope(stage: LifecycleStage, scope: ScopeKey): boolean {
+  if (scope === 'seller') return Boolean(stage.sellerActionLabel);
+  if (scope === 'buyer') return Boolean(stage.buyerActionLabel);
+  if (scope === 'shg') return Boolean(stage.shgActionLabel);
+  return true;
+}
+
+function getStageBadgeForScope(stage: LifecycleStage, scope: ScopeKey): string | null {
+  if (scope === 'seller') return stage.sellerActionLabel || null;
+  if (scope === 'buyer') return stage.buyerActionLabel || null;
+  if (scope === 'shg') return stage.shgActionLabel || null;
+  return null;
+}
+
+function getStageGuidanceForScope(stage: LifecycleStage, scope: ScopeKey): string {
+  if (scope === 'seller') return stage.sellerGuidance;
+  if (scope === 'buyer') return stage.buyerGuidance;
+  if (scope === 'shg') return stage.shgGuidance;
+  return stage.summary;
+}
+
+function getStageActionHref(stageId: string, scope: ScopeKey, isMasterAdmin: boolean): { href: string; label: string } | null {
+  if (scope === 'seller') {
+    if (stageId === 'award-offered' || stageId === 'award-accepted') return { href: '/seller/bids', label: 'Open My Bids' };
+    if (stageId === 'po-generated' || stageId === 'po-accepted') return { href: '/orders', label: 'Manage Purchase Orders' };
+    if (stageId === 'dispatch-prc') return { href: '/seller/delivery-management', label: 'Delivery Management' };
+    if (stageId === 'grn-48h') return { href: '/grn', label: 'Track GRN Status' };
+    if (stageId === 'tax-invoice') return { href: '/seller/invoices', label: 'Submit GST Invoice' };
+    if (stageId === 'settlement-45d') return { href: '/payments/transactions', label: 'View Payments' };
+  }
+  if (scope === 'shg') {
+    if (stageId === 'award-offered' || stageId === 'award-accepted' || stageId === 'po-generated' || stageId === 'po-accepted') {
+      return { href: '/shg/orders', label: 'Open SHG Orders' };
+    }
+    if (stageId === 'dispatch-prc' || stageId === 'grn-48h') return { href: '/shg/orders', label: 'Track Dispatch & GRN' };
+    if (stageId === 'tax-invoice' || stageId === 'settlement-45d') return { href: '/shg/payments', label: 'View SHG Payouts' };
+  }
+  if (scope === 'buyer') {
+    if (stageId === 'award-offered' || stageId === 'award-accepted') return { href: '/buyer/my-procurements', label: 'My Procurements' };
+    if (stageId === 'po-generated' || stageId === 'po-accepted') return { href: '/orders', label: 'Purchase Orders' };
+    if (stageId === 'dispatch-prc' || stageId === 'grn-48h') return { href: '/grn', label: 'Inspect & Issue GRN' };
+    if (stageId === 'tax-invoice' || stageId === 'settlement-45d') return { href: '/buyer/payments', label: 'Payments & Escrow' };
+  }
+  if (scope === 'admin') {
+    if (stageId === 'dispatch-prc' || stageId === 'grn-48h') {
+      return { href: isMasterAdmin ? '/master-admin/orders' : '/admin/delivery', label: 'Delivery Oversight' };
+    }
+    return { href: isMasterAdmin ? '/master-admin' : '/admin/reports', label: isMasterAdmin ? 'Master Console' : 'District MIS Reports' };
+  }
+  return null;
 }
 
 export default function PortalDocumentation() {
-  const [activeRole, setActiveRole] = useState<RoleKey | 'all'>('all');
+  const { user } = useAuth();
+  const isShg = isShgUser(user);
+  const isMasterAdmin = user?.role === 'master_admin';
+
+  const detectedRole: RoleKey | null = useMemo(() => {
+    if (!user) return null;
+    if (user.role === 'admin' || user.role === 'master_admin') return 'admin';
+    if (user.role === 'shg' || isShg) return 'shg';
+    if (user.role === 'seller') return 'seller';
+    if (user.role === 'buyer') return 'buyer';
+    return null;
+  }, [user, isShg]);
+
+  // Strict locking: Seller, Buyer, SHG never switch roles; only Guest and Admin/Master Admin can switch perspectives.
+  const canSwitchScope = !user || detectedRole === 'admin';
+
+  const [selectedScope, setSelectedScope] = useState<ScopeKey>(() => {
+    if (!user) return 'buyer';
+    if (detectedRole === 'admin') return 'admin';
+    return detectedRole || 'buyer';
+  });
+  const [activeSection, setActiveSection] = useState<SectionTabId>('workflows');
+  const [procurementSubView, setProcurementSubView] = useState<'methods' | 'lifecycle'>('methods');
   const [query, setQuery] = useState('');
-  const [sortKey, setSortKey] = useState<SortKey>('role');
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [manualCategory, setManualCategory] = useState<string>('all');
+  const [selectedMethodId, setSelectedMethodId] = useState<ProcurementMethod['id']>('direct');
+  const [selectedStageId, setSelectedStageId] = useState<string>(() => {
+    if (detectedRole === 'seller' || detectedRole === 'shg') return 'award-accepted';
+    return LIFECYCLE_STAGES[0].id;
+  });
+  const [isFlowPlaying, setIsFlowPlaying] = useState(true);
+  const [isFlowHovered, setIsFlowHovered] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreview | null>(null);
 
-  const toggleSort = (key: SortKey) => {
-    setSortDirection(prev => sortKey === key && prev === 'asc' ? 'desc' : 'asc');
-    setSortKey(key);
-    setPage(1);
+  const hasManuallySelectedScopeRef = useRef(false);
+  const sectionTabRefs = useRef<Record<SectionTabId, HTMLButtonElement | null>>({
+    workflows: null,
+    procurement: null,
+  });
+
+  useEffect(() => {
+    if (detectedRole && !hasManuallySelectedScopeRef.current) {
+      setSelectedScope(detectedRole);
+      setSelectedMethodId(METHOD_ORDER_BY_SCOPE[detectedRole][0]);
+      if (detectedRole === 'seller' || detectedRole === 'shg') {
+        setSelectedStageId('award-accepted');
+      } else {
+        setSelectedStageId(LIFECYCLE_STAGES[0].id);
+      }
+    }
+  }, [detectedRole]);
+
+  // Effective scope enforces strict role isolation for non-admin logged-in users
+  const effectiveScope: ScopeKey = useMemo(() => {
+    if (detectedRole && detectedRole !== 'admin') return detectedRole;
+    return selectedScope;
+  }, [detectedRole, selectedScope]);
+
+  const activeWorkflowRole: RoleKey = effectiveScope === 'all' ? 'admin' : effectiveScope;
+
+  const roleGuides = useMemo(() => buildRoleGuides(isMasterAdmin), [isMasterAdmin]);
+
+  const currentRoleGuide = useMemo(
+    () => roleGuides.find((guide) => guide.id === activeWorkflowRole) || roleGuides[0],
+    [roleGuides, activeWorkflowRole]
+  );
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  // Intelligently role-filtered & sorted PDF User Guide Manuals
+  const roleScopedPdfManuals = useMemo(() => {
+    const roleMatched =
+      effectiveScope === 'all' || effectiveScope === 'admin'
+        ? USER_GUIDE_PDF_MANUALS
+        : USER_GUIDE_PDF_MANUALS.filter((m) => m.roles.includes(effectiveScope));
+
+    return [...roleMatched].sort((a, b) => {
+      if (effectiveScope !== 'all') {
+        const aPrimary = a.primaryRole === effectiveScope ? 0 : a.primaryRole === 'common' ? 2 : 1;
+        const bPrimary = b.primaryRole === effectiveScope ? 0 : b.primaryRole === 'common' ? 2 : 1;
+        if (aPrimary !== bPrimary) return aPrimary - bPrimary;
+      }
+      return a.chapter.localeCompare(b.chapter);
+    });
+  }, [effectiveScope]);
+
+  const manualCategories = useMemo(() => {
+    const cats = Array.from(new Set(roleScopedPdfManuals.map((m) => m.category)));
+    return ['all', ...cats];
+  }, [roleScopedPdfManuals]);
+
+  const filteredPdfManuals = useMemo(() => {
+    const byCategory =
+      manualCategory === 'all'
+        ? roleScopedPdfManuals
+        : roleScopedPdfManuals.filter((m) => m.category === manualCategory);
+
+    if (!normalizedQuery) return byCategory;
+    return byCategory.filter((m) =>
+      `${m.chapter} ${m.title} ${m.summary} ${m.category} ${m.pagesLabel}`
+        .toLowerCase()
+        .includes(normalizedQuery)
+    );
+  }, [roleScopedPdfManuals, manualCategory, normalizedQuery]);
+
+  const workflowsMatchCount = filteredPdfManuals.length;
+
+  // Intelligently sorted & scoped Procurement Methods for Tab 2
+  const orderedProcurementMethods = useMemo(() => {
+    const order = METHOD_ORDER_BY_SCOPE[effectiveScope];
+    const map = new Map(PROCUREMENT_METHODS.map((item) => [item.id, item]));
+    return order.map((id) => map.get(id)).filter((item): item is ProcurementMethod => Boolean(item));
+  }, [effectiveScope]);
+
+  const filteredProcurementMethods = useMemo(() => {
+    if (!normalizedQuery) return orderedProcurementMethods;
+    return orderedProcurementMethods.filter((flow) => {
+      const scopedSteps =
+        effectiveScope === 'buyer'
+          ? flow.buyerSteps.join(' ')
+          : effectiveScope === 'seller'
+            ? `${flow.supplierSteps.join(' ')} ${flow.sellerEligibility}`
+            : effectiveScope === 'shg'
+              ? `${flow.shgSteps.join(' ')} ${flow.shgEligibility}`
+              : `${flow.buyerSteps.join(' ')} ${flow.supplierSteps.join(' ')} ${flow.shgSteps.join(' ')}`;
+      return `${flow.method} ${flow.badge} ${flow.bestFor} ${flow.reachAndPackets} ${flow.evaluationAndCycle} ${flow.example} ${scopedSteps}`
+        .toLowerCase()
+        .includes(normalizedQuery);
+    });
+  }, [orderedProcurementMethods, effectiveScope, normalizedQuery]);
+
+  const filteredLifecycleStages = useMemo(() => {
+    if (!normalizedQuery) return LIFECYCLE_STAGES;
+    return LIFECYCLE_STAGES.filter((stage) =>
+      `${stage.code} ${stage.title} ${stage.actor} ${stage.sla} ${stage.summary} ${stage.invariantNote} ${getStageGuidanceForScope(stage, effectiveScope)}`
+        .toLowerCase()
+        .includes(normalizedQuery)
+    );
+  }, [normalizedQuery, effectiveScope]);
+
+  const procurementMatchCount = filteredProcurementMethods.length + filteredLifecycleStages.length;
+
+  const selectedMethod = useMemo(
+    () =>
+      filteredProcurementMethods.find((flow) => flow.id === selectedMethodId) ||
+      filteredProcurementMethods[0] ||
+      orderedProcurementMethods[0],
+    [filteredProcurementMethods, orderedProcurementMethods, selectedMethodId]
+  );
+
+  const selectedStage = useMemo(
+    () =>
+      filteredLifecycleStages.find((stage) => stage.id === selectedStageId) ||
+      filteredLifecycleStages[0] ||
+      LIFECYCLE_STAGES[0],
+    [filteredLifecycleStages, selectedStageId]
+  );
+
+  useEffect(() => {
+    if (
+      activeSection !== 'procurement' ||
+      procurementSubView !== 'lifecycle' ||
+      !isFlowPlaying ||
+      isFlowHovered ||
+      filteredLifecycleStages.length <= 1
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSelectedStageId((prevId) => {
+        const currentIdx = filteredLifecycleStages.findIndex((s) => s.id === prevId);
+        const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % filteredLifecycleStages.length : 0;
+        return filteredLifecycleStages[nextIdx].id;
+      });
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [activeSection, procurementSubView, isFlowPlaying, isFlowHovered, filteredLifecycleStages]);
+
+  const matchCountByTab: Record<SectionTabId, number> = {
+    workflows: workflowsMatchCount,
+    procurement: procurementMatchCount,
   };
 
-  const filteredPermissions = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    const rows = permissions.filter(row => {
-      const matchesRole = activeRole === 'all' || row.role.toLowerCase() === activeRole;
-      const searchable = `${row.role} ${row.module} ${row.duty} ${row.permission} ${row.example}`.toLowerCase();
-      return matchesRole && (!normalizedQuery || searchable.includes(normalizedQuery));
-    });
+  const handleSelectScope = useCallback((scope: ScopeKey) => {
+    hasManuallySelectedScopeRef.current = true;
+    setSelectedScope(scope);
+    setManualCategory('all');
+    setSelectedMethodId(METHOD_ORDER_BY_SCOPE[scope][0]);
+    if (scope === 'seller' || scope === 'shg') {
+      setSelectedStageId('award-accepted');
+    } else {
+      setSelectedStageId(LIFECYCLE_STAGES[0].id);
+    }
+  }, []);
 
-    return [...rows].sort((a, b) => {
-      const res = String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''));
-      return sortDirection === 'asc' ? res : -res;
-    });
-  }, [activeRole, query, sortDirection, sortKey]);
+  const handleSectionKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+      let nextIndex: number | null = null;
+      if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % SECTION_TABS.length;
+      else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + SECTION_TABS.length) % SECTION_TABS.length;
+      else if (e.key === 'Home') nextIndex = 0;
+      else if (e.key === 'End') nextIndex = SECTION_TABS.length - 1;
+      if (nextIndex !== null) {
+        e.preventDefault();
+        const nextTab = SECTION_TABS[nextIndex].id;
+        setActiveSection(nextTab);
+        sectionTabRefs.current[nextTab]?.focus();
+      }
+    },
+    []
+  );
 
-  const totalPages = Math.max(1, Math.ceil(filteredPermissions.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const paginatedPermissions = filteredPermissions.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-
-  const handleFilterChange = (role: RoleKey | 'all') => {
-    setActiveRole(role);
-    setPage(1);
-  };
-
-  const handleSearchChange = (value: string) => {
+  const handleSearchChange = useCallback((value: string) => {
     setQuery(value);
-    setPage(1);
+  }, []);
+
+  const handlePrintGuide = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
+  }, []);
+
+  const dashboardHomeHref = isMasterAdmin ? '/master-admin' : isShg ? '/shg/dashboard' : '/dashboard';
+
+  const activeBadgeLabel = useMemo(() => {
+    if (detectedRole === 'admin') return isMasterAdmin ? 'Master Admin' : 'Admin / DIC';
+    if (detectedRole === 'shg') return 'SHG Federation';
+    if (detectedRole === 'seller') return 'Seller (MSME)';
+    if (detectedRole === 'buyer') return 'Buyer';
+    return `Preview: ${currentRoleGuide.shortLabel}`;
+  }, [detectedRole, isMasterAdmin, currentRoleGuide.shortLabel]);
+
+  const headerTitle = useMemo(() => {
+    if (effectiveScope === 'all') return 'Enterprise Procurement Operating Guide';
+    return `${currentRoleGuide.shortLabel} Operating Guide`;
+  }, [effectiveScope, currentRoleGuide.shortLabel]);
+
+  const headerSubtitle = useMemo(() => {
+    if (effectiveScope === 'all') {
+      return 'Complete reference across Buyer, Seller, SHG & Admin manuals, procurement methods & lifecycle.';
+    }
+    return currentRoleGuide.subtitle;
+  }, [effectiveScope, currentRoleGuide.subtitle]);
+
+  const renderActionControl = (href: string, label: string, variant: 'primary' | 'subtle' = 'subtle') => {
+    const allowed = canAccessHref(href, user, isShg);
+    if (allowed) {
+      return (
+        <Link
+          href={href}
+          className={cn(
+            'portal-3d-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f] focus-visible:ring-offset-1',
+            variant === 'primary'
+              ? 'bg-[#12335f] text-white hover:bg-[#0b2447]'
+              : 'border border-slate-200 bg-white text-[#12335f] hover:border-[#12335f]/40 hover:bg-slate-50'
+          )}
+        >
+          <span>{label}</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      );
+    }
+
+    if (!user) {
+      return (
+        <Link
+          href={`/login?returnUrl=${encodeURIComponent(href)}`}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-900 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b2447]"
+          title={`Sign in to open ${href}`}
+        >
+          <Lock className="h-3 w-3 text-slate-600" aria-hidden="true" />
+          <span>Sign in: {label}</span>
+        </Link>
+      );
+    }
+
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+        title={`${label} is available under ${roleLabelForPath(href)} (${href})`}
+      >
+        <Lock className="h-3 w-3 text-slate-600" aria-hidden="true" />
+        <span>{roleLabelForPath(href)}</span>
+      </span>
+    );
   };
+
+  const scopeOptions: Array<{ id: ScopeKey; label: string }> = useMemo(() => {
+    if (detectedRole === 'admin') {
+      return [
+        { id: 'admin', label: isMasterAdmin ? 'Master Admin' : 'Admin' },
+        { id: 'buyer', label: 'Buyer' },
+        { id: 'seller', label: 'Seller' },
+        { id: 'shg', label: 'SHG' },
+        { id: 'all', label: 'All' },
+      ];
+    }
+    return [
+      { id: 'buyer', label: 'Buyer' },
+      { id: 'seller', label: 'Seller' },
+      { id: 'shg', label: 'SHG' },
+      { id: 'admin', label: 'Admin' },
+    ];
+  }, [detectedRole, isMasterAdmin]);
+
+  const primaryRoleAction = useMemo(() => {
+    if (effectiveScope === 'buyer') return { href: '/buyer/procurement/create', label: 'Open 10-Step Wizard' };
+    if (effectiveScope === 'seller') return { href: '/seller/opportunities', label: 'Browse Live Events' };
+    if (effectiveScope === 'shg') return { href: '/shg/opportunities', label: 'SHG Opportunities' };
+    if (effectiveScope === 'admin') {
+      return {
+        href: isMasterAdmin ? '/master-admin' : '/admin/onboarding',
+        label: isMasterAdmin ? 'Master Console' : 'Admin Onboarding',
+      };
+    }
+    return { href: '/marketplace/products', label: 'Explore Marketplace' };
+  }, [effectiveScope, isMasterAdmin]);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 pb-12">
-      <section className="overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-white via-blue-50 to-amber-50 shadow-sm">
-        <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[1.2fr_0.8fr] lg:p-9">
-          <div className="space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-black uppercase tracking-[0.18em] text-[#0b2447] shadow-sm">
-              <BookOpen className="h-4 w-4 text-[#c8a45c]" /> Portal User Documentation
-            </div>
-            <div className="space-y-3">
-              <h1 className="text-3xl font-black tracking-tight text-[#0b2447] sm:text-4xl lg:text-5xl">
-                Stepwise operating guide for admins, sellers, and buyers
+    <>
+      <div
+        className={cn(
+          'space-y-4',
+          user ? 'w-full pb-6' : 'mx-auto max-w-[1440px] px-4 pt-4 pb-10 sm:px-6 lg:px-8'
+        )}
+      >
+        {/* 1. Compact Portal-Native Header Bar */}
+        <section
+          aria-labelledby="user-guide-hero-heading"
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#12335f] to-indigo-900 px-4 py-3.5 text-white shadow-sm sm:px-6 sm:py-4"
+        >
+          <div className="pointer-events-none absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-white/10 to-transparent" />
+          <div className="relative z-10 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-200">
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                  JSG Smile User Guide
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  {activeBadgeLabel}
+                </span>
+              </div>
+              <h1
+                id="user-guide-hero-heading"
+                className="font-heading text-lg font-extrabold tracking-tight text-white sm:text-xl"
+              >
+                {headerTitle}
               </h1>
-              <p className="max-w-3xl text-sm font-medium leading-7 text-slate-600 sm:text-base">
-                Use this guide to understand registration, onboarding, procurement methods, order-to-payment flow, organization roles, duties, permissions, and live business examples across the MSME Portal.
+              <p className="truncate text-xs sm:text-sm font-medium text-indigo-100/85" title={headerSubtitle}>
+                {headerSubtitle}
               </p>
             </div>
 
-          </div>
-          <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-3 lg:grid-cols-1">
-            {roleGuides.map(({ id, title, icon: Icon, summary }) => (
+            <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
+              <div className="relative w-full sm:w-64 lg:w-72">
+                <label htmlFor="guide-quick-search" className="sr-only">
+                  Search user guide manuals, procurement methods, and lifecycle stages
+                </label>
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                  aria-hidden="true"
+                />
+                <input
+                  id="guide-quick-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  placeholder="Search manuals, RFQ, GRN..."
+                  className="h-9 w-full rounded-lg border border-white/20 bg-white pl-9 pr-8 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-white/40"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => handleSearchChange('')}
+                    aria-label="Clear guide search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
               <button
-                key={id}
                 type="button"
-                onClick={() => handleFilterChange(id)}
+                onClick={handlePrintGuide}
+                className="portal-3d-btn inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-xs sm:text-sm font-bold text-[#12335f] hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>Print Guide</span>
+              </button>
+
+              <Link
+                href="/help"
+                className="portal-3d-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <HelpCircle className="h-4 w-4 text-indigo-200" aria-hidden="true" />
+                <span>Help &amp; Policies</span>
+              </Link>
+
+              {user && (
+                <Link
+                  href={dashboardHomeHref}
+                  className="portal-3d-btn inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <span>Dashboard</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Sub-header: Role Switcher (Guest & Admin ONLY) + Single-Row Tab Bar & Primary Action */}
+        <div className="space-y-2.5 print:hidden">
+          {canSwitchScope && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-2xs">
+              <span className="text-sm font-bold text-[#12335f]">
+                {detectedRole === 'admin' ? 'Perspective Filter:' : 'Preview Role Guide:'}
+              </span>
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label={detectedRole === 'admin' ? 'Select admin perspective' : 'Preview stakeholder guide'}
+              >
+                {scopeOptions.map((opt) => {
+                  const isSelected = effectiveScope === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => handleSelectScope(opt.id)}
+                      className={cn(
+                        'rounded-lg px-3 py-1.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                        isSelected
+                          ? 'bg-[#12335f] text-white shadow-xs'
+                          : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-[#12335f]/40 hover:text-[#12335f]'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xs">
+            <div
+              role="tablist"
+              aria-label="User guide sections"
+              className="flex items-center gap-1 overflow-x-auto"
+            >
+              {SECTION_TABS.map((tab, index) => {
+                const isActive = activeSection === tab.id;
+                const label =
+                  tab.id === 'workflows' && canSwitchScope ? tab.shortLabel : tab.label;
+                const matchCount = matchCountByTab[tab.id];
+                return (
+                  <button
+                    key={tab.id}
+                    ref={(el) => {
+                      sectionTabRefs.current[tab.id] = el;
+                    }}
+                    id={`guide-tab-${tab.id}`}
+                    role="tab"
+                    type="button"
+                    aria-selected={isActive}
+                    aria-controls={`guide-panel-${tab.id}`}
+                    tabIndex={isActive ? 0 : -1}
+                    onClick={() => setActiveSection(tab.id)}
+                    onKeyDown={(e) => handleSectionKeyDown(e, index)}
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                      isActive
+                        ? 'portal-3d-btn bg-[#12335f] text-white'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-[#12335f]'
+                    )}
+                  >
+                    <span>{label}</span>
+                    <span
+                      className={cn(
+                        'inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold',
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : matchCount > 0
+                            ? 'bg-slate-100 text-slate-700'
+                            : 'bg-slate-100 text-slate-500'
+                      )}
+                    >
+                      {matchCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-1">
+              {renderActionControl(primaryRoleAction.href, primaryRoleAction.label, 'primary')}
+            </div>
+          </div>
+
+          {normalizedQuery && (
+            <div
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-sm font-semibold text-[#12335f]"
+            >
+              <span>
+                Search results for <strong className="font-bold">&ldquo;{query}&rdquo;</strong>:{' '}
+                {workflowsMatchCount} manuals, {procurementMatchCount} methods/stages.
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSearchChange('')}
+                className="font-bold text-[#12335f] underline hover:text-indigo-900"
+              >
+                Clear search
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* TAB 1 (DEFAULT): User Guide & Illustrated PDF Manuals */}
+        <section
+          id="guide-panel-workflows"
+          role="tabpanel"
+          aria-labelledby="guide-tab-workflows"
+          className={cn(
+            'portal-panel-enter space-y-4',
+            activeSection !== 'workflows' && 'hidden print:block'
+          )}
+        >
+          {/* Illustrated Step-by-Step PDF Manuals Shelf */}
+          <div className="rounded-2xl border border-slate-200 border-b-4 border-b-slate-300 bg-white p-4 shadow-[0_10px_24px_-10px_rgba(18,51,95,0.1)] sm:p-5">
+            <div className="flex flex-col gap-3 border-b border-slate-100 pb-3.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#12335f]/10 text-[#12335f]">
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="font-heading text-base font-bold text-slate-900 sm:text-lg">
+                    Illustrated Step-by-Step PDF Manuals
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600">
+                    Visual screenshot walkthroughs tailored for {effectiveScope === 'all' ? 'all portal roles' : currentRoleGuide.shortLabel}. Preview directly in-portal or save offline.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+                {manualCategories.map((cat) => {
+                  const isActiveCat = manualCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      aria-pressed={isActiveCat}
+                      onClick={() => setManualCategory(cat)}
+                      className={cn(
+                        'rounded-lg px-2.5 py-1 text-xs sm:text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                        isActiveCat
+                          ? 'portal-3d-btn bg-[#12335f] text-white'
+                          : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-[#12335f]/35 hover:text-[#12335f]'
+                      )}
+                    >
+                      {cat === 'all' ? `All (${roleScopedPdfManuals.length})` : cat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {filteredPdfManuals.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm font-semibold text-slate-700">
+                No PDF manuals match your filter.{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualCategory('all');
+                    handleSearchChange('');
+                  }}
+                  className="font-bold text-[#12335f] underline"
+                >
+                  Reset filters
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                {filteredPdfManuals.map((manual, idx) => {
+                  const isRolePrimary = manual.primaryRole === effectiveScope;
+                  return (
+                    <article
+                      key={manual.id}
+                      className={cn(
+                        'portal-3d-card flex flex-col justify-between rounded-xl border border-b-[3px] bg-white p-4',
+                        isRolePrimary ? 'border-slate-200 border-b-[#12335f]/40 ring-1 ring-[#12335f]/10' : 'border-slate-200 border-b-slate-300'
+                      )}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 rounded-md bg-[#12335f] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-white">
+                            Manual {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                            {manual.category}
+                          </span>
+                        </div>
+                        <h3 className="font-heading text-sm sm:text-base font-bold leading-snug text-slate-900">
+                          {manual.title}
+                        </h3>
+                        <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
+                          {manual.summary}
+                        </p>
+                      </div>
+
+                      <div className="mt-3.5 space-y-2.5 border-t border-slate-200/80 pt-3">
+                        <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+                          <span>{manual.pagesLabel}</span>
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-bold uppercase text-[#12335f]">
+                            PDF
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 print:hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewDoc({
+                                label: manual.title,
+                                url: manual.path,
+                                mode: 'pdf',
+                              })
+                            }
+                            className="portal-3d-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#12335f] px-3 py-1.5 text-xs sm:text-sm font-bold text-white hover:bg-[#0b2447] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                          >
+                            <Eye className="h-4 w-4 text-indigo-200" aria-hidden="true" />
+                            <span>Preview</span>
+                          </button>
+                          <a
+                            href={manual.path}
+                            download
+                            className="portal-3d-btn inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-800 hover:border-[#12335f]/40 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                            aria-label={`Download ${manual.title}`}
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Save</span>
+                          </a>
+                          <a
+                            href={manual.path}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="portal-3d-btn inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700 hover:border-[#12335f]/40 hover:text-[#12335f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                            aria-label={`Open ${manual.title} in new tab`}
+                            title="Open in new tab"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* TAB 2: Split-Pane Procurement Methods & Lifecycle Reader */}
+        <section
+          id="guide-panel-procurement"
+          role="tabpanel"
+          aria-labelledby="guide-tab-procurement"
+          className={cn(
+            'portal-panel-enter rounded-2xl border border-slate-200 border-b-4 border-b-slate-300 bg-white p-4 shadow-[0_10px_24px_-10px_rgba(18,51,95,0.1)] sm:p-5',
+            activeSection !== 'procurement' && 'hidden print:block print:mt-6'
+          )}
+        >
+          {/* Sub-view switcher + Portal Guarantees pill */}
+          <div className="flex flex-col gap-3 border-b border-slate-200 pb-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1"
+              role="group"
+              aria-label="Procurement guide view"
+            >
+              <button
+                type="button"
+                aria-pressed={procurementSubView === 'methods'}
+                onClick={() => setProcurementSubView('methods')}
                 className={cn(
-                  'rounded-2xl border bg-white p-3 sm:p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md',
-                  activeRole === id ? 'border-[#c8a45c] ring-2 ring-amber-100' : 'border-slate-200'
+                  'inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                  procurementSubView === 'methods'
+                    ? 'bg-[#12335f] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#12335f]'
                 )}
               >
-                <Icon className="mb-3 h-6 w-6 text-[#c8a45c]" />
-                <h2 className="text-sm font-black text-[#0b2447]">{title}</h2>
-                <p className="mt-1 line-clamp-3 text-xs font-medium leading-5 text-slate-500">{summary}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {lifecycleSteps.map((step, index) => (
-          <article key={step.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-3 flex items-center gap-2.5 sm:gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0b2447] text-sm font-black text-white">{index + 1}</span>
-              <h2 className="text-base font-black text-[#0b2447]">{step.title}</h2>
-            </div>
-            <p className="text-sm font-medium leading-6 text-slate-600">{step.detail}</p>
-          </article>
-        ))}
-      </section>
-
-      <section className="space-y-4">
-        <div className="flex flex-col justify-between gap-2.5 sm:gap-3 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-800">Role-wise walkthrough</p>
-            <h2 className="text-2xl font-black text-[#0b2447]">Registration, onboarding, and daily operations</h2>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {(['all', 'admin', 'seller', 'buyer'] as const).map(role => (
-              <Button
-                key={role}
-                variant={activeRole === role ? 'primary' : 'outline'}
-                onClick={() => handleFilterChange(role)}
-                className={cn('capitalize', activeRole === role && 'bg-[#0b2447] hover:bg-[#12335f]')}
-              >
-                {role}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        {(activeRole === 'all' ? roleGuides : roleGuides.filter(role => role.id === activeRole)).map(role => {
-          const Icon = role.icon;
-          return (
-            <article key={role.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="flex gap-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-[#c8a45c]">
-                    <Icon className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-black text-[#0b2447]">{role.title}</h3>
-                    <p className="mt-1 max-w-3xl text-sm font-medium leading-6 text-slate-600">{role.summary}</p>
-                  </div>
-                </div>
-
-              </div>
-
-              <div className="mt-6 grid gap-4 lg:grid-cols-2">
-                <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
-                  <h4 className="mb-3 flex items-center gap-2 text-sm font-black text-[#0b2447]"><BadgeCheck className="h-4 w-4" /> Onboarding steps</h4>
-                  <div className="space-y-3">
-                    {role.onboarding.map((step, index) => (
-                      <div key={step.title} className="rounded-xl bg-white p-4 shadow-sm">
-                        <p className="text-xs font-black uppercase tracking-wide text-amber-800">Step {index + 1}</p>
-                        <h5 className="mt-1 font-black text-slate-900">{step.title}</h5>
-                        <p className="mt-1 text-sm font-medium leading-6 text-slate-600">{step.action}</p>
-                        <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs font-semibold leading-5 text-amber-900">{step.example}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-amber-100 bg-amber-50/40 p-4">
-                  <h4 className="mb-3 flex items-center gap-2 text-sm font-black text-[#0b2447]"><CheckCircle2 className="h-4 w-4" /> Full workflow after approval</h4>
-                  <div className="space-y-3">
-                    {role.dailyWorkflow.map((step, index) => (
-                      <div key={step.title} className="rounded-xl bg-white p-4 shadow-sm">
-                        <p className="text-xs font-black uppercase tracking-wide text-amber-800">Operation {index + 1}</p>
-                        <h5 className="mt-1 font-black text-slate-900">{step.title}</h5>
-                        <p className="mt-1 text-sm font-medium leading-6 text-slate-600">{step.action}</p>
-                        <p className="mt-2 rounded-lg bg-blue-50 p-3 text-xs font-semibold leading-5 text-blue-900">{step.example}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </section>
-
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="mb-5 flex items-start gap-2.5 sm:gap-3">
-          <ShoppingCart className="mt-1 h-6 w-6 text-[#c8a45c]" />
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-800">Procurement types</p>
-            <h2 className="text-2xl font-black text-[#0b2447]">End-to-end procurement workflows with live examples</h2>
-          </div>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          {procurementFlows.map(flow => (
-            <article key={flow.type} className="rounded-2xl border border-slate-200 p-4">
-              <h3 className="text-lg font-black text-[#0b2447]">{flow.type}</h3>
-              <p className="mt-1 text-sm font-medium leading-6 text-slate-600"><strong>Best for:</strong> {flow.bestFor}</p>
-              <div className="mt-4 grid gap-2.5 sm:gap-3 sm:grid-cols-2">
-                <div className="rounded-xl bg-blue-50 p-3">
-                  <p className="mb-2 text-xs font-black uppercase tracking-wide text-blue-900">Buyer workflow</p>
-                  <p className="text-xs font-semibold leading-5 text-blue-900">{joinSteps(flow.buyerSteps)}</p>
-                </div>
-                <div className="rounded-xl bg-amber-50 p-3">
-                  <p className="mb-2 text-xs font-black uppercase tracking-wide text-amber-900">Seller workflow</p>
-                  <p className="text-xs font-semibold leading-5 text-amber-900">{joinSteps(flow.sellerSteps)}</p>
-                </div>
-              </div>
-              <p className="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3 text-sm font-semibold leading-6 text-slate-700"><strong>Live example:</strong> {flow.example}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-800">Organization roles and permissions</p>
-            <h2 className="text-2xl font-black text-[#0b2447]">Duties, allowed actions, and examples</h2>
-            <p className="mt-1 text-sm font-medium text-slate-600">Use search, filter, sorting, and pagination to review role responsibilities.</p>
-          </div>
-          <ResponsiveFilterBar
-            className="border-none py-0 lg:min-w-[620px]"
-            activeFilterCount={(activeRole !== 'all' ? 1 : 0) + (sortKey !== 'role' ? 1 : 0)}
-            searchInput={
-              <div className="relative w-full">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                <input
-                  value={query}
-                  onChange={event => handleSearchChange(event.target.value)}
-                  placeholder="Search duty, module, permission..."
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm font-medium outline-none focus:border-[#0b2447] focus:ring-2 focus:ring-blue-100"
+                <ShoppingCart
+                  className={cn('h-4 w-4', procurementSubView === 'methods' ? 'text-indigo-200' : 'text-slate-500')}
+                  aria-hidden="true"
                 />
+                <span>Procurement Methods ({filteredProcurementMethods.length})</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={procurementSubView === 'lifecycle'}
+                onClick={() => setProcurementSubView('lifecycle')}
+                className={cn(
+                  'inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                  procurementSubView === 'lifecycle'
+                    ? 'bg-[#12335f] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#12335f]'
+                )}
+              >
+                <Clock
+                  className={cn('h-4 w-4', procurementSubView === 'lifecycle' ? 'text-indigo-200' : 'text-slate-500')}
+                  aria-hidden="true"
+                />
+                <span>Order-to-Payment Lifecycle ({filteredLifecycleStages.length})</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                Zero EMD &amp; Zero PBG
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-[#12335f]">
+                100% Single L1 • 45-Day MSMED Act
+              </span>
+            </div>
+          </div>
+
+          {procurementSubView === 'methods' ? (
+            filteredProcurementMethods.length === 0 ? (
+              <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm font-medium text-slate-600">
+                No procurement methods match &ldquo;{query}&rdquo;.
               </div>
-            }
-            filters={
-              <>
-                <div className="relative w-full sm:w-[180px]">
-                  <Filter className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <select
-                    value={activeRole}
-                    onChange={event => handleFilterChange(event.target.value as RoleKey | 'all')}
-                    className="h-10 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-sm font-bold capitalize outline-none focus:border-[#0b2447] focus:ring-2 focus:ring-blue-100"
-                  >
-                    <option value="all">All roles</option>
-                    <option value="admin">Admin</option>
-                    <option value="seller">Seller</option>
-                    <option value="buyer">Buyer</option>
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                </div>
-                <div className="relative w-full sm:w-[180px]">
-                  <select
-                    value={sortKey}
-                    onChange={event => setSortKey(event.target.value as SortKey)}
-                    className="h-10 w-full appearance-none rounded-xl border border-slate-200 bg-white px-3 pr-8 text-sm font-bold outline-none focus:border-[#0b2447] focus:ring-2 focus:ring-blue-100"
-                  >
-                    <option value="role">Sort by role</option>
-                    <option value="module">Sort by module</option>
-                    <option value="permission">Sort by permission</option>
-                    <option value="duty">Sort by duty</option>
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                </div>
-              </>
-            }
-          />
-        </div>
+            ) : (
+              <div className="mt-4 grid items-stretch gap-5 lg:grid-cols-[330px_1fr] xl:grid-cols-[360px_1fr]">
+                {/* Left Chapter List + Portal Guarantees Card */}
+                <div className="flex flex-col justify-between gap-4">
+                  <nav aria-label="Procurement methods list" className="space-y-2.5">
+                    <div className="flex items-center justify-between px-1 pb-0.5">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Select a Method
+                      </p>
+                      <span className="text-xs font-semibold text-slate-500">
+                        {filteredProcurementMethods.length} Total
+                      </span>
+                    </div>
+                    {filteredProcurementMethods.map((flow, idx) => {
+                      const isSelected = selectedMethod?.id === flow.id;
+                      return (
+                        <button
+                          key={flow.id}
+                          type="button"
+                          onClick={() => setSelectedMethodId(flow.id)}
+                          aria-current={isSelected ? 'true' : undefined}
+                          className={cn(
+                            'flex w-full items-start gap-3 rounded-xl border border-b-[3px] p-3 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                            isSelected
+                              ? 'portal-3d-active border-indigo-500/60 border-b-indigo-950 bg-gradient-to-br from-[#12335f] to-indigo-900 text-white'
+                              : 'portal-3d-card border-slate-200 border-b-slate-300 bg-white text-slate-900 hover:border-[#12335f]/40 hover:border-b-[#12335f]'
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold',
+                              isSelected ? 'bg-white text-[#12335f]' : 'bg-[#12335f]/10 text-[#12335f]'
+                            )}
+                          >
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className={cn('text-sm font-bold leading-snug', isSelected ? 'text-white' : 'text-slate-900')}>
+                              {flow.method}
+                            </p>
+                            <p className={cn('mt-0.5 text-xs font-medium', isSelected ? 'text-indigo-100/85' : 'text-slate-500')}>
+                              {flow.badge}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </nav>
 
-        <DataTable
-            data={paginatedPermissions}
-            columns={[
-                {
-                    key: 'role',
-                    header: 'Role',
-                    sortable: true,
-                    sortKey: 'role',
-                    cellClassName: 'font-bold text-slate-900',
-                    cell: (row: any) => row.role
-                },
-                {
-                    key: 'module',
-                    header: 'Module',
-                    sortable: true,
-                    sortKey: 'module',
-                    cellClassName: 'font-semibold text-slate-700',
-                    cell: (row: any) => row.module
-                },
-                {
-                    key: 'duty',
-                    header: 'Duty',
-                    sortable: true,
-                    sortKey: 'duty',
-                    cellClassName: 'font-medium leading-6 text-slate-600',
-                    cell: (row: any) => row.duty
-                },
-                {
-                    key: 'permission',
-                    header: 'Permission / Access',
-                    sortable: true,
-                    sortKey: 'permission',
-                    cell: (row: any) => <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{row.permission}</span>
-                },
-                {
-                    key: 'example',
-                    header: 'Live Example',
-                    sortable: true,
-                    sortKey: 'example',
-                    cellClassName: 'font-medium leading-6 text-slate-600',
-                    cell: (row: any) => row.example
-                }
-            ] as ColumnDef<any>[]}
-            keyExtractor={(row: any) => `${row.role}-${row.module}-${row.duty}`}
-            showSrNo={true}
-            srNoHeader="Sr. No."
-            srNoWidth="w-16"
-            minWidth="min-w-[980px]"
-            sortKey={sortKey}
-            sortDirection={sortDirection}
-            onSort={(field) => toggleSort(field as SortKey)}
-            rowClassName="align-top hover:bg-blue-50/30"
-            page={currentPage}
-            pageSize={pageSize}
-            total={filteredPermissions.length}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
-            pageSizeOptions={[5, 10, 20]}
-            paginationLabel="records"
-            emptyTitle="No documentation records found"
-            emptyDescription="Clear filters or try another search."
-        />
-      </section>
+                  <div className="rounded-xl border border-b-4 border-indigo-950/60 bg-gradient-to-br from-[#12335f] to-indigo-900 p-4 text-white shadow-[0_8px_20px_-6px_rgba(18,51,95,0.35)]">
+                    <p className="text-xs font-bold uppercase tracking-wider text-indigo-200">
+                      Non-Negotiable Portal Rules
+                    </p>
+                    <ul className="mt-2.5 space-y-2 text-xs sm:text-sm text-indigo-100/95">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                        <span>Zero EMD &amp; zero participation fee</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                        <span>100% single L1 award (no splitting)</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden="true" />
+                        <span>48h GRN inspection &amp; 45-day payout SLA</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
 
-      <section className="grid gap-4 lg:grid-cols-3">
-        {[
-          { icon: Users, title: 'Organization owner', text: 'Owns organization profile, invites team members, ensures documents remain current, and coordinates approval hierarchy.' },
-          { icon: UserCog, title: 'Requester / procurement user', text: 'Creates requirements, carts, RFQs, direct purchases, and tender drafts according to internal policy.' },
-          { icon: FileCheck2, title: 'Technical reviewer', text: 'Checks specifications, bid documents, compliance certificates, inspection outcomes, and quality acceptance.' },
-          { icon: Landmark, title: 'Finance approver', text: 'Checks invoice, PO, GRN, tax, deductions, escrow, and payment release readiness.' },
-          { icon: PackageCheck, title: 'Delivery / GRN user', text: 'Tracks shipment, records received quantity, rejects damaged items, and closes goods receipt notes.' },
-          { icon: FileText, title: 'Audit discipline', text: 'Every approval, rejection, correction, bid, PO, GRN, invoice, payment, and dispute action should leave a clear audit trail.' },
-        ].map(item => {
-          const Icon = item.icon;
-          return (
-            <article key={item.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <Icon className="mb-3 h-6 w-6 text-[#c8a45c]" />
-              <h3 className="font-black text-[#0b2447]">{item.title}</h3>
-              <p className="mt-2 text-sm font-medium leading-6 text-slate-600">{item.text}</p>
-            </article>
-          );
-        })}
-      </section>
-    </div>
+                {/* Right Reading Pane (3D Elevated + Smooth Switch Animation) */}
+                {selectedMethod && (
+                  <article
+                    key={selectedMethod.id}
+                    className="portal-panel-enter flex flex-col justify-between rounded-2xl border border-slate-200 border-b-4 border-b-slate-300 bg-gradient-to-b from-slate-50/70 to-white p-5 sm:p-6 space-y-5 shadow-[0_12px_28px_-10px_rgba(18,51,95,0.14)]"
+                  >
+                    <div className="space-y-4">
+                      {/* Method Title Header */}
+                      <div className="flex flex-col gap-2 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-[#12335f] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-white shadow-2xs">
+                              {selectedMethod.badge}
+                            </span>
+                            <span className="rounded-md border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                              Method {filteredProcurementMethods.findIndex((m) => m.id === selectedMethod.id) + 1} of {filteredProcurementMethods.length}
+                            </span>
+                          </div>
+                          <h2 className="font-heading text-base font-bold text-slate-900 sm:text-lg">
+                            {selectedMethod.method}
+                          </h2>
+                          <p className="text-xs sm:text-sm leading-relaxed text-slate-600">
+                            {selectedMethod.bestFor}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* 3-Column Scannable 3D Key Facts */}
+                      <div className="grid gap-3 md:grid-cols-3">
+                        <div className="portal-3d-card rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-white p-3.5 space-y-1">
+                          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                            Packets &amp; Reach
+                          </p>
+                          <p className="text-sm font-medium leading-relaxed text-slate-800">
+                            {selectedMethod.reachAndPackets}
+                          </p>
+                        </div>
+                        <div className="portal-3d-card rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-white p-3.5 space-y-1">
+                          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                            Evaluation Rule
+                          </p>
+                          <p className="text-sm font-medium leading-relaxed text-slate-800">
+                            {selectedMethod.evaluationAndCycle}
+                          </p>
+                        </div>
+                        <div className="portal-3d-card rounded-xl border border-emerald-200 border-b-[3px] border-b-emerald-400/80 bg-gradient-to-b from-emerald-50/70 to-white p-3.5 space-y-1">
+                          <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                            {effectiveScope === 'shg'
+                              ? 'SHG Eligibility'
+                              : effectiveScope === 'buyer'
+                                ? 'Buyer Controls'
+                                : 'Seller Eligibility'}
+                          </p>
+                          <p className="text-sm font-medium leading-relaxed text-emerald-950">
+                            {effectiveScope === 'shg'
+                              ? selectedMethod.shgEligibility
+                              : effectiveScope === 'buyer'
+                                ? 'Single-L1 award • Zero PAC gating • Mandatory Address Book consignee'
+                                : selectedMethod.sellerEligibility}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Balanced 2-Column Steps + Example/Guardrail */}
+                      {effectiveScope === 'all' || effectiveScope === 'admin' ? (
+                        <div className="space-y-4">
+                          <div className="grid gap-4 md:grid-cols-2">
+                            <div className="portal-3d-card rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-white p-4">
+                              <h3 className="mb-3 font-heading text-xs font-bold uppercase tracking-wider text-[#12335f]">
+                                Buyer Steps
+                              </h3>
+                              <ol className="space-y-2.5 text-sm leading-6 text-slate-700">
+                                {selectedMethod.buyerSteps.map((s, i) => (
+                                  <li key={s} className="flex items-start gap-2.5">
+                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-[#12335f]">
+                                      {i + 1}
+                                    </span>
+                                    <span>{s}</span>
+                                  </li>
+                                ))}
+                              </ol>
+                            </div>
+                            <div className="portal-3d-card rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-white p-4">
+                              <h3 className="mb-3 font-heading text-xs font-bold uppercase tracking-wider text-[#12335f]">
+                                Seller / SHG Steps
+                              </h3>
+                              <ol className="space-y-2.5 text-sm leading-6 text-slate-700">
+                                {selectedMethod.supplierSteps.map((s, i) => (
+                                  <li key={s} className="flex items-start gap-2.5">
+                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#12335f] text-xs font-bold text-white">
+                                      {i + 1}
+                                    </span>
+                                    <span>{s}</span>
+                                  </li>
+                                ))}
+                              </ol>
+                            </div>
+                          </div>
+                          <div className="portal-3d-card rounded-xl border border-slate-200 border-l-4 border-l-[#12335f] border-b-[3px] border-b-slate-300 bg-white px-4 py-3 text-sm leading-6 text-slate-700">
+                            <span className="font-bold text-[#12335f]">Real-World Example: </span>
+                            {selectedMethod.example}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="grid gap-4 xl:grid-cols-[1.3fr_1fr]">
+                          <div className="portal-3d-card rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-white p-4 sm:p-5">
+                            <h3 className="mb-3 font-heading text-xs font-bold uppercase tracking-wider text-[#12335f]">
+                              {effectiveScope === 'buyer'
+                                ? 'Step-by-Step Buyer Execution'
+                                : effectiveScope === 'shg'
+                                  ? 'Step-by-Step SHG Participation'
+                                  : 'Step-by-Step Seller Participation'}
+                            </h3>
+                            <ol className="space-y-2.5 text-sm leading-6 text-slate-700">
+                              {(effectiveScope === 'buyer'
+                                ? selectedMethod.buyerSteps
+                                : effectiveScope === 'shg'
+                                  ? selectedMethod.shgSteps
+                                  : selectedMethod.supplierSteps
+                              ).map((s, i) => (
+                                <li key={s} className="flex items-start gap-3">
+                                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#12335f] text-xs font-bold text-white shadow-2xs">
+                                    {i + 1}
+                                  </span>
+                                  <span className="font-medium text-slate-800">{s}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+
+                          <div className="flex flex-col justify-between gap-3">
+                            <div className="portal-3d-card rounded-xl border border-slate-200 border-l-4 border-l-[#12335f] border-b-[3px] border-b-slate-300 bg-white p-4 text-slate-700">
+                              <p className="text-xs font-bold uppercase tracking-wider text-[#12335f]">
+                                Real-World Portal Example
+                              </p>
+                              <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
+                                {selectedMethod.example}
+                              </p>
+                            </div>
+                            <div className="portal-3d-card rounded-xl border border-slate-200 border-b-[3px] border-b-slate-300 bg-gradient-to-br from-indigo-50/50 to-white p-4 space-y-2">
+                              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                Ready to Act?
+                              </p>
+                              <p className="text-sm text-slate-600">
+                                Jump straight to your live workspace for this procurement method.
+                              </p>
+                              <div className="pt-1 print:hidden">
+                                {renderActionControl(primaryRoleAction.href, primaryRoleAction.label, 'primary')}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Prev / Next Method Navigation */}
+                    <div className="flex items-center justify-between border-t border-slate-200 pt-4 print:hidden">
+                      {(() => {
+                        const idx = filteredProcurementMethods.findIndex((m) => m.id === selectedMethod.id);
+                        const prev = idx > 0 ? filteredProcurementMethods[idx - 1] : null;
+                        const next = idx >= 0 && idx < filteredProcurementMethods.length - 1 ? filteredProcurementMethods[idx + 1] : null;
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              disabled={!prev}
+                              onClick={() => prev && setSelectedMethodId(prev.id)}
+                              className="portal-3d-btn rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 hover:border-[#12335f]/35 hover:text-[#12335f] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                            >
+                              ← {prev ? prev.method : 'First Method'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!next}
+                              onClick={() => next && setSelectedMethodId(next.id)}
+                              className="portal-3d-btn rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 hover:border-[#12335f]/35 hover:text-[#12335f] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                            >
+                              {next ? next.method : 'Last Method'} →
+                            </button>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </article>
+                )}
+              </div>
+            )
+          ) : filteredLifecycleStages.length === 0 ? (
+            <div className="mt-5 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm font-medium text-slate-600">
+              No lifecycle stages match &ldquo;{query}&rdquo;.
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {/* Compact Continuous 3D Flow Controls + Progress Bar */}
+              <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between print:hidden">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[#12335f] px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-2xs">
+                    <span
+                      className={cn(
+                        'h-2 w-2 rounded-full',
+                        isFlowPlaying && !isFlowHovered ? 'bg-emerald-400 animate-pulse' : 'bg-indigo-300'
+                      )}
+                      aria-hidden="true"
+                    />
+                    {isFlowPlaying ? (isFlowHovered ? 'Paused (Hover)' : 'Live 3D Flow') : 'Paused'}
+                  </span>
+                  <div className="text-sm font-bold text-slate-900">
+                    Stage {selectedStage.step}/{filteredLifecycleStages.length}:{' '}
+                    <span className="font-semibold text-slate-600">{selectedStage.title}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="hidden sm:flex items-center mr-1">
+                    <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#12335f] to-indigo-600 transition-all duration-500"
+                        style={{
+                          width: `${Math.round((selectedStage.step / Math.max(filteredLifecycleStages.length, 1)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsFlowPlaying((p) => !p)}
+                    aria-pressed={isFlowPlaying}
+                    className="portal-3d-btn inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-[#12335f] hover:border-[#12335f]/40 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                  >
+                    {isFlowPlaying ? (
+                      <>
+                        <Pause className="h-3.5 w-3.5 text-[#12335f]" aria-hidden="true" />
+                        <span>Pause</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                        <span>Play</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStageId(filteredLifecycleStages[0].id);
+                      setIsFlowPlaying(true);
+                    }}
+                    className="portal-3d-btn inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-slate-700 hover:border-[#12335f]/40 hover:text-[#12335f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]"
+                    title="Restart from Stage 1"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Restart</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3D Continuous 2x4 Flow Pipeline with Animated SVG Flow Arrows */}
+              <nav
+                aria-label="Order-to-payment lifecycle stages"
+                onMouseEnter={() => setIsFlowHovered(true)}
+                onMouseLeave={() => setIsFlowHovered(false)}
+                className="space-y-2"
+              >
+                {[0, 4]
+                  .map((start) => filteredLifecycleStages.slice(start, start + 4))
+                  .filter((row) => row.length > 0)
+                  .map((rowStages, rowIndex) => (
+                    <React.Fragment key={rowIndex}>
+                      {rowIndex > 0 && (
+                        /* Continuous Row-to-Row Bridge Connector (Stage 4 -> Stage 5) */
+                        <div className="hidden lg:flex items-center justify-center" aria-hidden="true">
+                          <div className="flex w-full items-center gap-3 px-6">
+                            <div className="h-[2px] flex-1 bg-gradient-to-r from-transparent via-slate-300 to-[#12335f]/40" />
+                            <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50/70 px-3 py-0.5 text-xs font-bold text-[#12335f] shadow-2xs">
+                              <span>PO Accepted</span>
+                              <svg width="42" height="12" viewBox="0 0 42 12" fill="none" className="shrink-0">
+                                <path
+                                  d="M2 6H35"
+                                  stroke="#12335f"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  className="lifecycle-flow-line"
+                                />
+                                <path
+                                  d="M32 2L39 6L32 10"
+                                  stroke="#4f46e5"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                              </svg>
+                              <span>Fulfillment &amp; Settlement</span>
+                            </div>
+                            <div className="h-[2px] flex-1 bg-gradient-to-r from-[#12335f]/40 via-slate-300 to-transparent" />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:items-stretch lg:gap-0">
+                        {rowStages.map((stage, idxInRow) => {
+                          const isSelected = selectedStage.id === stage.id;
+                          const isCompleted = stage.step < selectedStage.step;
+                          const actionBadge = getStageBadgeForScope(stage, effectiveScope);
+                          const StageIcon = stage.icon;
+                          const hasNextInRow = idxInRow < rowStages.length - 1;
+
+                          return (
+                            <React.Fragment key={stage.id}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedStageId(stage.id);
+                                  setIsFlowPlaying(false);
+                                }}
+                                aria-current={isSelected ? 'true' : undefined}
+                                className={cn(
+                                  'group relative flex flex-1 flex-col justify-between rounded-xl border px-3 py-2.5 text-left transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#12335f]',
+                                  isSelected
+                                    ? '-translate-y-1 border-indigo-500/60 border-b-4 border-b-indigo-950 bg-gradient-to-br from-[#12335f] to-indigo-900 text-white shadow-[0_6px_0_0_#1e1b4b,0_14px_24px_-8px_rgba(18,51,95,0.4)]'
+                                    : isCompleted
+                                      ? 'border-emerald-300 border-b-[3px] border-b-emerald-500/80 bg-gradient-to-b from-white to-emerald-50/40 text-slate-900 shadow-[0_4px_0_0_rgba(16,185,129,0.15),0_8px_14px_-6px_rgba(15,23,42,0.08)] hover:-translate-y-0.5'
+                                      : 'border-slate-200 border-b-[3px] border-b-slate-300 bg-gradient-to-b from-white to-slate-50/90 text-slate-800 shadow-[0_4px_0_0_rgba(148,163,184,0.2),0_8px_14px_-6px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 hover:border-[#12335f]/40 hover:border-b-[#12335f]'
+                                )}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={cn(
+                                        'inline-flex h-5 min-w-[22px] items-center justify-center rounded-md px-1.5 text-xs font-bold shadow-2xs',
+                                        isSelected
+                                          ? 'bg-white text-[#12335f]'
+                                          : isCompleted
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'bg-[#12335f]/10 text-[#12335f]'
+                                      )}
+                                    >
+                                      {stage.step}
+                                    </span>
+                                    <StageIcon
+                                      className={cn(
+                                        'h-3.5 w-3.5 shrink-0',
+                                        isSelected
+                                          ? 'text-indigo-200'
+                                          : isCompleted
+                                            ? 'text-emerald-700'
+                                            : 'text-slate-500 group-hover:text-[#12335f]'
+                                      )}
+                                      aria-hidden="true"
+                                    />
+                                  </div>
+
+                                  {actionBadge ? (
+                                    <span
+                                      className={cn(
+                                        'truncate rounded px-1.5 py-0.5 text-[11px] font-bold uppercase',
+                                        isSelected
+                                          ? 'bg-white/15 text-emerald-300'
+                                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                      )}
+                                    >
+                                      Action
+                                    </span>
+                                  ) : isCompleted ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                                  ) : null}
+                                </div>
+
+                                <div className="mt-1.5">
+                                  <p
+                                    className={cn(
+                                      'text-sm font-bold leading-snug',
+                                      isSelected ? 'text-white' : 'text-slate-900'
+                                    )}
+                                  >
+                                    {stage.title}
+                                  </p>
+                                  <p
+                                    className={cn(
+                                      'mt-0.5 truncate text-xs font-medium',
+                                      isSelected ? 'text-indigo-100/85' : 'text-slate-500'
+                                    )}
+                                  >
+                                    {stage.sla}
+                                  </p>
+                                </div>
+                              </button>
+
+                              {hasNextInRow && (
+                                <div
+                                  className="hidden lg:flex w-8 shrink-0 items-center justify-center"
+                                  aria-hidden="true"
+                                >
+                                  <svg width="30" height="20" viewBox="0 0 30 20" fill="none">
+                                    <rect
+                                      x="1"
+                                      y="7"
+                                      width="19"
+                                      height="6"
+                                      rx="3"
+                                      fill={isSelected || isCompleted ? '#12335f' : '#e2e8f0'}
+                                      opacity="0.16"
+                                    />
+                                    <path
+                                      d="M2 10H23"
+                                      stroke={isSelected || isCompleted ? '#4f46e5' : '#64748b'}
+                                      strokeWidth="2.2"
+                                      strokeLinecap="round"
+                                      className="lifecycle-flow-line"
+                                    />
+                                    <path
+                                      d="M20 5L27 10L20 15"
+                                      stroke={isSelected || isCompleted ? '#12335f' : '#64748b'}
+                                      strokeWidth="2.2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                    />
+                                  </svg>
+                                </div>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                    </React.Fragment>
+                  ))}
+              </nav>
+
+              {/* Compact, Readable Stage Reader Card (3D Elevated) */}
+              <article
+                key={selectedStage.id}
+                className="portal-panel-enter rounded-2xl border border-slate-200 border-b-4 border-b-slate-300 bg-gradient-to-b from-slate-50/70 to-white p-4 space-y-3 shadow-[0_10px_24px_-10px_rgba(18,51,95,0.14)]"
+              >
+                <div className="flex flex-col gap-2.5 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md bg-[#12335f] px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+                        Stage {selectedStage.step} • {selectedStage.code}
+                      </span>
+                      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                        Actor: {selectedStage.actor}
+                      </span>
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                        SLA: {selectedStage.sla}
+                      </span>
+                    </div>
+                    <h2 className="font-heading text-base font-bold text-slate-900 sm:text-lg">
+                      {selectedStage.title}
+                    </h2>
+                    <p className="text-xs sm:text-sm leading-relaxed text-slate-700">
+                      {selectedStage.summary}
+                    </p>
+                  </div>
+
+                  {(() => {
+                    const stageLink = getStageActionHref(selectedStage.id, effectiveScope, isMasterAdmin);
+                    return stageLink ? (
+                      <div className="shrink-0 print:hidden">
+                        {renderActionControl(stageLink.href, stageLink.label, 'primary')}
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
+
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <div className="portal-3d-card rounded-xl border border-slate-200 border-l-4 border-l-indigo-600 border-b-[3px] border-b-slate-300 bg-white p-3.5 space-y-1">
+                    <h3 className="font-heading text-xs font-bold uppercase tracking-wider text-[#12335f]">
+                      Guidance for {effectiveScope === 'all' ? 'All Portal Roles' : currentRoleGuide.shortLabel}
+                    </h3>
+                    <p className="text-xs sm:text-sm font-normal leading-relaxed text-slate-700">
+                      {getStageGuidanceForScope(selectedStage, effectiveScope)}
+                    </p>
+                  </div>
+
+                  <div className="portal-3d-card rounded-xl border border-slate-200 border-l-4 border-l-[#12335f] border-b-[3px] border-b-slate-300 bg-white p-3.5 space-y-1">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#12335f]">
+                      Mandatory Compliance Rule
+                    </p>
+                    <p className="text-xs sm:text-sm font-normal leading-relaxed text-slate-700">
+                      {selectedStage.invariantNote}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Prev / Next Stage Navigation */}
+                <div className="flex items-center justify-between border-t border-slate-200 pt-2.5 print:hidden">
+                  {(() => {
+                    const idx = filteredLifecycleStages.findIndex((s) => s.id === selectedStage.id);
+                    const prev = idx > 0 ? filteredLifecycleStages[idx - 1] : null;
+                    const next = idx >= 0 && idx < filteredLifecycleStages.length - 1 ? filteredLifecycleStages[idx + 1] : null;
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!prev}
+                          onClick={() => prev && setSelectedStageId(prev.id)}
+                          className="portal-3d-btn rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-700 hover:border-[#12335f]/35 hover:text-[#12335f] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                        >
+                          ← {prev ? `Stage ${prev.step}: ${prev.title}` : 'Start'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!next}
+                          onClick={() => next && setSelectedStageId(next.id)}
+                          className="portal-3d-btn rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-700 hover:border-[#12335f]/35 hover:text-[#12335f] disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                        >
+                          {next ? `Stage ${next.step}: ${next.title}` : 'Complete'} →
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
+              </article>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {!user && <MarketplaceFooter />}
+
+      <DocumentPreviewModal
+        previewDocument={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
+    </>
   );
 }

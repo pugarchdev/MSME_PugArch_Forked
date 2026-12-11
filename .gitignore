@@ -112,6 +112,7 @@ QODER.md
 .qoder/
 .backend-port
 *.docx
+*.md
 docs_extracted*.json
 backend/frontend/
 

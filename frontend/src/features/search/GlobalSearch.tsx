@@ -6,9 +6,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, FileText, Package, Search, ShoppingCart, Store, X, Wrench } from 'lucide-react';
+import { ArrowRight, BookOpen, FileText, HelpCircle, Package, Search, ShoppingCart, Store, X, Wrench } from 'lucide-react';
 import { Loader2 } from '@/components/ui/loader';
 import { useAuth } from '../../hooks/useAuth';
+import { isShgUser } from '../../lib/shg';
 import { getApi } from '../shared/apiClient';
 
 interface Result {
@@ -20,33 +21,35 @@ interface Result {
     badge?: string;
 }
 
-const QUICK_PAGES = (role: string): Result[] => {
+const QUICK_PAGES = (role: string, isShg = false): Result[] => {
+    const supplierPrefix = isShg ? 'shg' : 'seller';
     const all: Array<Result & { roles?: string[] }> = [
-        { id: 'p:dashboard', label: 'Dashboard', icon: ArrowRight, href: '/dashboard' },
+        { id: 'p:dashboard', label: 'Dashboard', icon: ArrowRight, href: role === 'master_admin' ? '/master-admin' : isShg ? '/shg/dashboard' : '/dashboard' },
         { id: 'p:create-procurement', label: 'Create Procurement', secondary: 'Start RFQ, large procurement, auction, direct buy, or open requirement', icon: FileText, href: '/buyer/procurement/create', roles: ['buyer'] },
-        { id: 'p:seller-opportunities', label: 'New Opportunities', secondary: 'Request quotations, large procurements, requirements, and auctions', icon: FileText, href: '/seller/opportunities', roles: ['seller'] },
-        { id: 'p:cart', label: 'My Cart', icon: ShoppingCart, href: '/cart', roles: ['buyer', 'seller'] },
+        { id: 'p:seller-opportunities', label: 'New Opportunities', secondary: 'Request quotations, large procurements, requirements, and auctions', icon: FileText, href: `/${supplierPrefix}/opportunities`, roles: ['seller', 'shg'] },
+        { id: 'p:cart', label: 'My Cart', icon: ShoppingCart, href: '/cart', roles: ['buyer', 'seller', 'shg'] },
         { id: 'p:approvals', label: 'Approvals', icon: ArrowRight, href: '/buyer/procurement/approvals', roles: ['buyer'] },
         { id: 'p:grn', label: 'Delivery Confirmation', secondary: 'GRN', icon: ArrowRight, href: '/orders/delivery-confirmation', roles: ['buyer'] },
-        { id: 'p:tenders-buyer', label: 'Active Procurements', secondary: 'Large procurements and tenders', icon: FileText, href: '/buyer/procurements', roles: ['buyer'] },
-        { id: 'p:tenders-seller', label: 'Large Procurements', secondary: 'Tenders and procurement bids', icon: FileText, href: '/bids', roles: ['seller'] },
+        { id: 'p:tenders-buyer', label: 'Active Procurements', secondary: 'Large procurements and tenders', icon: FileText, href: '/buyer/my-procurements', roles: ['buyer'] },
+        { id: 'p:tenders-seller', label: 'Large Procurements', secondary: 'Tenders and procurement bids', icon: FileText, href: `/${supplierPrefix}/opportunities/open-tenders`, roles: ['seller', 'shg'] },
         { id: 'p:rfq-buyer', label: 'My Procurements', secondary: 'Procurements and supplier quotations', icon: FileText, href: '/buyer/my-procurements', roles: ['buyer'] },
-        { id: 'p:rfq-seller', label: 'Request Quotations', secondary: 'RFQs received', icon: FileText, href: '/seller/opportunities/rfqs', roles: ['seller'] },
+        { id: 'p:rfq-seller', label: 'Request Quotations', secondary: 'RFQs received', icon: FileText, href: `/${supplierPrefix}/opportunities/rfqs`, roles: ['seller', 'shg'] },
         { id: 'p:saved-suppliers', label: 'Saved Suppliers', secondary: 'Buyer supplier shortlist', icon: Store, href: '/buyer/saved-suppliers', roles: ['buyer'] },
         { id: 'p:orders-buyer', label: 'Active Orders', icon: ArrowRight, href: '/orders', roles: ['buyer'] },
-        { id: 'p:orders-seller', label: 'Orders Received', icon: ArrowRight, href: '/orders', roles: ['seller'] },
-        { id: 'p:delivery-mgmt', label: 'Delivery Updates', icon: ArrowRight, href: '/orders/tracking', roles: ['seller'] },
+        { id: 'p:orders-seller', label: 'Orders Received', icon: ArrowRight, href: '/orders', roles: ['seller', 'shg'] },
+        { id: 'p:delivery-mgmt', label: 'Delivery Updates', icon: ArrowRight, href: `/${supplierPrefix}/delivery-management`, roles: ['seller', 'shg'] },
         { id: 'p:invoices-buyer', label: 'Invoices', icon: ArrowRight, href: '/payments/invoices', roles: ['buyer'] },
-        { id: 'p:invoices-seller', label: 'Invoices', icon: ArrowRight, href: '/payments/invoices', roles: ['seller'] },
-        { id: 'p:escrow', label: 'Payment Hold / Escrow', secondary: 'Escrow', icon: ArrowRight, href: '/payments/escrow', roles: ['buyer', 'seller', 'admin'] },
-        { id: 'p:disputes', label: 'Disputes', icon: ArrowRight, href: role === 'admin' ? '/admin/disputes' : `/${role}/disputes` },
-        { id: 'p:messages', label: 'Messages', icon: ArrowRight, href: `/${role}/messages`, roles: ['buyer', 'seller'] },
-        { id: 'p:help', label: 'Help', secondary: 'Standard procedure and support', icon: ArrowRight, href: '/help', roles: ['buyer', 'seller', 'admin'] },
+        { id: 'p:invoices-seller', label: 'Invoices', icon: ArrowRight, href: '/payments/invoices', roles: ['seller', 'shg'] },
+        { id: 'p:escrow', label: 'Payment Hold / Escrow', secondary: 'Escrow', icon: ArrowRight, href: '/payments/escrow', roles: ['buyer', 'seller', 'shg', 'admin', 'master_admin'] },
+        { id: 'p:disputes', label: 'Disputes', icon: ArrowRight, href: role === 'admin' || role === 'master_admin' ? '/admin/disputes' : `/${supplierPrefix === 'shg' ? 'seller' : role}/disputes`, roles: ['buyer', 'seller', 'shg', 'admin', 'master_admin'] },
+        { id: 'p:messages', label: 'Messages', icon: ArrowRight, href: `/${role === 'buyer' ? 'buyer' : supplierPrefix}/messages`, roles: ['buyer', 'seller', 'shg'] },
+        { id: 'p:user-guide', label: 'User Guide', secondary: 'Interactive portal documentation, workflows, and RBAC matrix', icon: BookOpen, href: '/user-guide', badge: 'Guide', roles: ['buyer', 'seller', 'shg', 'admin', 'master_admin'] },
+        { id: 'p:help', label: 'Help', secondary: 'Standard procedure, policy PDFs, FAQs, and support', icon: HelpCircle, href: '/help', badge: 'Support', roles: ['buyer', 'seller', 'shg', 'admin', 'master_admin'] },
         { id: 'p:settings-security', label: 'Security Settings', icon: ArrowRight, href: '/settings/security' },
         { id: 'p:settings-notifications', label: 'Notification Preferences', icon: ArrowRight, href: '/settings/notifications' },
-        { id: 'p:team', label: 'Team Management', icon: ArrowRight, href: '/org/team', roles: ['buyer', 'seller'] }
+        { id: 'p:team', label: 'Team Management', icon: ArrowRight, href: '/org/team', roles: ['buyer', 'seller', 'shg'] }
     ];
-    return all.filter(p => !p.roles || p.roles.includes(role));
+    return all.filter(p => !p.roles || p.roles.includes(role) || (isShg && (p.roles.includes('shg') || p.roles.includes('seller'))));
 };
 export default function GlobalSearch() {
     const { user } = useAuth();
@@ -89,7 +92,8 @@ export default function GlobalSearch() {
     }, [open]);
 
     // Compute results: quick pages always; product/service/tender search on >= 2 chars
-    const quickPages = useMemo(() => user ? QUICK_PAGES(user.role) : [], [user]);
+    const isShg = isShgUser(user);
+    const quickPages = useMemo(() => user ? QUICK_PAGES(user.role, isShg) : [], [user, isShg]);
 
     useEffect(() => {
         let cancelled = false;
@@ -101,7 +105,10 @@ export default function GlobalSearch() {
             }
             // Filter quick pages
             const lower = term.toLowerCase();
-            const pageMatches = quickPages.filter(p => p.label.toLowerCase().includes(lower));
+            const pageMatches = quickPages.filter(p =>
+                p.label.toLowerCase().includes(lower) ||
+                Boolean(p.secondary && p.secondary.toLowerCase().includes(lower))
+            );
 
             if (term.length < 2) {
                 setResults(pageMatches);
