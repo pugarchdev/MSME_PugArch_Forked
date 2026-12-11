@@ -55,37 +55,47 @@ steps:
       - '$_AR_LOCATION-docker.pkg.dev/$PROJECT_ID/$_AR_REPO/frontend:latest'
     id: 'push-frontend-latest'
 
-  # 5. Deploy Backend to Cloud Run Mumbai
+  # 5. Deploy Backend to Cloud Run Mumbai (with retry on optimistic-lock Conflict)
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
-    entrypoint: gcloud
+    entrypoint: 'bash'
     args:
-      - 'run'
-      - 'deploy'
-      - 'msme-backend'
-      - '--image=$_AR_LOCATION-docker.pkg.dev/$PROJECT_ID/$_AR_REPO/backend:latest'
-      - '--region=$_AR_LOCATION'
-      - '--platform=managed'
-      - '--allow-unauthenticated'
-      - '--port=8080'
-      - '--cpu=2'
-      - '--memory=2Gi'
+      - '-c'
+      - |
+        for attempt in 1 2 3; do
+          gcloud run deploy msme-backend \
+            --image="$_AR_LOCATION-docker.pkg.dev/$PROJECT_ID/$_AR_REPO/backend:latest" \
+            --region="$_AR_LOCATION" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --port=8080 \
+            --cpu=2 \
+            --memory=2Gi && exit 0
+          echo "Deploy attempt $$attempt failed; retrying in 5s..."
+          sleep 5
+        done
+        exit 1
     id: 'deploy-backend'
 
-  # 6. Deploy Frontend to Cloud Run Singapore
+  # 6. Deploy Frontend to Cloud Run Singapore (with retry on optimistic-lock Conflict)
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
-    entrypoint: gcloud
+    entrypoint: 'bash'
     args:
-      - 'run'
-      - 'deploy'
-      - 'jsgsmile-frontend'
-      - '--image=$_AR_LOCATION-docker.pkg.dev/$PROJECT_ID/$_AR_REPO/frontend:latest'
-      - '--region=$_RUN_REGION'
-      - '--platform=managed'
-      - '--allow-unauthenticated'
-      - '--port=8080'
-      - '--cpu=1'
-      - '--memory=1Gi'
-      - '--update-env-vars=NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,BACKEND_URL=$_BACKEND_URL,NEXT_PUBLIC_BACKEND_URL=$_BACKEND_URL,NEXT_PUBLIC_API_URL=$_NEXT_PUBLIC_API_URL,NEXT_PUBLIC_APP_URL=$_NEXT_PUBLIC_APP_URL,NEXT_PUBLIC_ENABLE_PROCUREMENT_DEMO_DATA=false,NEXT_PUBLIC_PUSHER_KEY=68be34fe75cc4145142b,NEXT_PUBLIC_PUSHER_CLUSTER=ap2'
+      - '-c'
+      - |
+        for attempt in 1 2 3; do
+          gcloud run deploy jsgsmile-frontend \
+            --image="$_AR_LOCATION-docker.pkg.dev/$PROJECT_ID/$_AR_REPO/frontend:latest" \
+            --region="$_RUN_REGION" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --port=8080 \
+            --cpu=1 \
+            --memory=1Gi \
+            --update-env-vars="NODE_ENV=production,NEXT_TELEMETRY_DISABLED=1,BACKEND_URL=$_BACKEND_URL,NEXT_PUBLIC_BACKEND_URL=$_BACKEND_URL,NEXT_PUBLIC_API_URL=$_NEXT_PUBLIC_API_URL,NEXT_PUBLIC_APP_URL=$_NEXT_PUBLIC_APP_URL,NEXT_PUBLIC_ENABLE_PROCUREMENT_DEMO_DATA=false,NEXT_PUBLIC_PUSHER_KEY=68be34fe75cc4145142b,NEXT_PUBLIC_PUSHER_CLUSTER=ap2" && exit 0
+          echo "Deploy attempt $$attempt failed; retrying in 5s..."
+          sleep 5
+        done
+        exit 1
     id: 'deploy-frontend'
 
 # Build substitutions
