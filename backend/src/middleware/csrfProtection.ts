@@ -23,7 +23,9 @@ const CSRF_EXEMPT_PATHS = new Set([
   '/api/seller/register',
   '/api/buyer/register',
   '/api/shg/register',
-  '/api/org/invite/signup'
+  '/api/org/invite/signup',
+  '/api/v1/webhooks/voice-hub',
+  '/api/webhooks/voice-hub'
 ]);
 
 const CSRF_SECRET = process.env.CSRF_SECRET || process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'msme_csrf_hmac_secret_2026';

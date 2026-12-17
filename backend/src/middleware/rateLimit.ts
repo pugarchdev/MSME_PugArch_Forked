@@ -108,8 +108,14 @@ const routeLimiter = (options: RateLimitOptions) => {
       return next();
     }
     const path = getNormalizedPath(req);
-    // SSE notification stream is a persistent long-lived connection and should not consume general API request limits
-    if (options.name === 'api-general' && (path.startsWith('/api/notifications/stream') || path.startsWith('/notifications/stream'))) {
+    // SSE notification stream and Voice Hub webhook callbacks should not be throttled by general API limits
+    if (
+      options.name === 'api-general' &&
+      (path.startsWith('/api/notifications/stream') ||
+        path.startsWith('/notifications/stream') ||
+        path.startsWith('/api/v1/webhooks/voice-hub') ||
+        path.startsWith('/api/webhooks/voice-hub'))
+    ) {
       return next();
     }
     const key = keyFor(req);

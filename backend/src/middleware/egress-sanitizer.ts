@@ -13,6 +13,7 @@ const WORKFLOW_STATUSES = new Set([
 export interface EgressSanitizerOptions {
   isScrutinyAdmin?: boolean;
   isSelfProfile?: boolean;
+  allowBusinessTaxIds?: boolean;
 }
 
 export function sanitizeEgressPayload(val: any, depth = 0, options: EgressSanitizerOptions = {}): any {
@@ -44,6 +45,12 @@ export function sanitizeEgressPayload(val: any, depth = 0, options: EgressSaniti
     // 2. Aadhaar statutory masking - NEVER EXPOSE FULL AADHAAR TO ANYONE (UIDAI MANDATE)
     if (/^aadhaar(Number)?$/i.test(key)) {
       result[key] = effectiveVal ? maskAadhaar(effectiveVal) : effectiveVal;
+      continue;
+    }
+
+    // Allow cleartext business GSTIN/PAN on authorized PO-to-MSME lookup routes
+    if (options.allowBusinessTaxIds && /^(pan|panNumber|gst|gstin|gstNumber)$/i.test(key)) {
+      result[key] = effectiveVal;
       continue;
     }
 
@@ -129,7 +136,13 @@ export const globalEgressSanitizer = (req: Request, res: Response, next: NextFun
           path.includes('/master-admin/organizations')
         ));
 
-        const sanitized = sanitizeEgressPayload(body, 0, { isScrutinyAdmin: isScrutinyRoute, isSelfProfile });
+        const allowBusinessTaxIds = Boolean(res.locals && res.locals.allowBusinessTaxIds);
+
+        const sanitized = sanitizeEgressPayload(body, 0, {
+          isScrutinyAdmin: isScrutinyRoute,
+          isSelfProfile,
+          allowBusinessTaxIds
+        });
         return originalJson(sanitized);
       } catch {
         return originalJson(body);

@@ -184,7 +184,17 @@ const envSchema = z.object({
   GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
   GEMINI_BASE_URL: z.string().url().default('https://generativelanguage.googleapis.com/v1beta'),
   NVIDIA_MODEL: z.string().default('meta/llama-3.2-11b-vision-instruct'),
-  NVIDIA_BASE_URL: z.string().url().default('https://integrate.api.nvidia.com/v1')
+  NVIDIA_BASE_URL: z.string().url().default('https://integrate.api.nvidia.com/v1'),
+
+  // Voice Hub (Plivo Outbound IVR) Integration
+  VOICE_HUB_ENABLED: envBoolean(false),
+  VOICE_HUB_BASE_URL: optionalUrl(),
+  VOICE_HUB_API_KEY: optionalString(),
+  VOICE_HUB_CALLBACK_SECRET: optionalString(),
+  VOICE_HUB_CALLBACK_URL: optionalUrl(),
+  VOICE_HUB_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+  VOICE_HUB_CALL_PUBLIC_TENDERS: envBoolean(false),
+  VOICE_HUB_MAX_PUBLIC_CALLS: z.coerce.number().int().min(1).max(500).default(50)
 });
 const parsed = envSchema.safeParse(process.env);
 

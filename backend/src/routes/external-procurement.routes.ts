@@ -10,6 +10,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { extractProcurementDocument, type DocumentExtractionResult } from '../services/ai/document-extractor.service.js';
 import { generateSapInvoiceExport } from '../services/export/sap-export.service.js';
 import { notifySellerNewPurchaseOrder } from '../services/invoice-pdf.service.js';
+import { getTransporter } from '../services/mail.service.js';
 
 const router = Router();
 
@@ -584,38 +585,43 @@ router.get(
 
 /**
  * 6. GET /api/sellers/search
- * Search registered MSME sellers by name, GSTIN, or PAN for manual override
+ * Search registered MSME sellers by name, GSTIN, PAN, or vendor code (or list initial registered sellers when q is empty)
  */
 router.get(
   '/sellers/search',
   authenticate,
   wrap(async (req: AuthRequest, res) => {
+    res.locals.allowBusinessTaxIds = true;
     const q = String(req.query.q || '').trim();
-    if (!q || q.length < 2) {
-      return ok(res, []);
-    }
 
-    const orClauses: any[] = [
-      { organizationName: { contains: q, mode: 'insensitive' } },
-      { gstin: { contains: q, mode: 'insensitive' } },
-      { panNumber: { contains: q, mode: 'insensitive' } },
-      { sellerVendorAliases: { some: { erpVendorCode: { contains: q, mode: 'insensitive' } } } }
-    ];
+    const whereClause: any = {
+      deletedAt: null,
+      users: { some: { role: { in: ['seller', 'shg'] } } }
+    };
 
-    const vndMatch = q.match(/^(?:VND-?)0*(\d+)$/i);
-    const vendorIdNum = vndMatch && vndMatch[1] ? parseInt(vndMatch[1], 10) : (/^\d+$/.test(q) ? parseInt(q, 10) : null);
-    if (vendorIdNum && !isNaN(vendorIdNum) && vendorIdNum > 0) {
-      orClauses.push({
-        users: { some: { id: vendorIdNum } }
-      });
+    if (q.length >= 1) {
+      const orClauses: any[] = [
+        { organizationName: { contains: q, mode: 'insensitive' } },
+        { gstin: { contains: q, mode: 'insensitive' } },
+        { panNumber: { contains: q, mode: 'insensitive' } },
+        { sellerVendorAliases: { some: { erpVendorCode: { contains: q, mode: 'insensitive' } } } }
+      ];
+
+      const vndMatch = q.match(/^(?:VND-?)0*(\d+)$/i);
+      const vendorIdNum = vndMatch && vndMatch[1] ? parseInt(vndMatch[1], 10) : (/^\d+$/.test(q) ? parseInt(q, 10) : null);
+      if (vendorIdNum && !isNaN(vendorIdNum) && vendorIdNum > 0) {
+        orClauses.push({
+          users: { some: { id: vendorIdNum } }
+        });
+      }
+
+      whereClause.OR = orClauses;
     }
 
     const orgs = await prisma.organization.findMany({
-      where: {
-        deletedAt: null,
-        OR: orClauses
-      },
-      take: 15,
+      where: whereClause,
+      orderBy: { organizationName: 'asc' },
+      take: 25,
       select: {
         id: true,
         organizationName: true,
@@ -649,6 +655,128 @@ router.get(
     }));
 
     ok(res, formatted);
+  })
+);
+
+const inviteSellerSchema = z.object({
+  organizationName: z.string().trim().min(2, 'Organization name is required').max(200),
+  email: z.string().trim().email('Valid supplier email is required'),
+  gstin: z.string().trim().max(20).optional(),
+  panNumber: z.string().trim().max(20).optional(),
+  erpVendorCode: z.string().trim().max(64).optional(),
+  poNumber: z.string().trim().max(80).optional()
+});
+
+/**
+ * 7. POST /api/sellers/invite
+ * Option A: Invite an unregistered MSME supplier to register on the portal before linking a PO
+ */
+router.post(
+  '/sellers/invite',
+  authenticate,
+  authorize('buyer', 'admin'),
+  wrap(async (req: AuthRequest, res) => {
+    const parsed = inviteSellerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, 'Invalid supplier invitation payload', 'VALIDATION_ERROR', parsed.error.issues);
+    }
+
+    const { organizationName, email, gstin, panNumber, erpVendorCode, poNumber } = parsed.data;
+    const cleanGstin = gstin ? gstin.toUpperCase() : undefined;
+    const cleanPan = panNumber ? panNumber.toUpperCase() : undefined;
+
+    // Check if an organization with this GSTIN or PAN is already registered with a seller user
+    const existingOrgs = await prisma.organization.findMany({
+      where: {
+        deletedAt: null,
+        users: { some: { role: { in: ['seller', 'shg'] } } },
+        OR: [
+          ...(cleanGstin ? [{ gstin: { equals: cleanGstin, mode: 'insensitive' as const } }] : []),
+          ...(cleanPan ? [{ panNumber: { equals: cleanPan, mode: 'insensitive' as const } }] : [])
+        ]
+      },
+      take: 1,
+      select: {
+        id: true,
+        organizationName: true,
+        gstin: true,
+        panNumber: true,
+        city: true,
+        state: true,
+        users: {
+          where: { role: { in: ['seller', 'shg'] } },
+          select: { id: true, name: true },
+          take: 1
+        }
+      }
+    });
+
+    if (existingOrgs.length > 0 && existingOrgs[0]) {
+      res.locals.allowBusinessTaxIds = true;
+      const org = existingOrgs[0];
+      return ok(res, {
+        alreadyRegistered: true,
+        organization: {
+          id: org.id,
+          organizationName: org.organizationName,
+          gstin: org.gstin,
+          panNumber: org.panNumber,
+          city: org.city,
+          state: org.state,
+          sellerUserId: org.users[0]?.id || null,
+          sellerUserName: org.users[0]?.name || null
+        },
+        message: `${org.organizationName} is already registered on this portal and can be linked directly.`
+      });
+    }
+
+    const inviter = await prisma.user.findUnique({
+      where: { id: userId(req) },
+      select: { name: true, organization: { select: { organizationName: true } } }
+    });
+    const inviterName = inviter?.organization?.organizationName || inviter?.name || 'A Buyer Organization';
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const registerUrl = `${frontendUrl.replace(/\/$/, '')}/register`;
+
+    let emailSent = false;
+    try {
+      const transporter = getTransporter();
+      await transporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.EMAIL_FROM || 'noreply@msme-portal.local',
+        to: email,
+        subject: `Invitation to Register on MSME Procurement Portal${poNumber ? ` (PO Ref: ${poNumber})` : ''}`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b;">
+            <h2 style="color: #12335f;">MSME Portal Onboarding Invitation</h2>
+            <p>Hello <strong>${organizationName}</strong>,</p>
+            <p><strong>${inviterName}</strong> would like to link and synchronize a Purchase Order${poNumber ? ` (<strong>${poNumber}</strong>)` : ''} with your organization on the MSME Procurement Portal.</p>
+            <p>Your organization is not yet registered on the portal. Please complete registration using the details below so the order can be synchronized:</p>
+            <ul>
+              <li><strong>Organization Name:</strong> ${organizationName}</li>
+              ${cleanGstin ? `<li><strong>GSTIN:</strong> ${cleanGstin}</li>` : ''}
+              ${cleanPan ? `<li><strong>PAN:</strong> ${cleanPan}</li>` : ''}
+              ${erpVendorCode ? `<li><strong>ERP Vendor Code:</strong> ${erpVendorCode}</li>` : ''}
+            </ul>
+            <p style="margin: 24px 0;">
+              <a href="${registerUrl}" style="background-color: #12335f; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 8px; font-weight: bold;">Register on MSME Portal</a>
+            </p>
+            <p style="font-size: 12px; color: #64748b;">Once registered, notify your buyer so they can link your organization and synchronize the Purchase Order.</p>
+          </div>
+        `
+      });
+      emailSent = true;
+    } catch (mailErr) {
+      logger.warn({ err: mailErr, email, organizationName }, 'Failed to send MSME onboarding invitation email');
+    }
+
+    ok(res, {
+      alreadyRegistered: false,
+      invited: true,
+      emailSent,
+      message: emailSent
+        ? `Onboarding invitation sent to ${email} for ${organizationName}.`
+        : `Invitation recorded for ${organizationName} (${email}), but email delivery is currently unavailable in this environment. Please share the portal registration link (${registerUrl}) directly.`
+    });
   })
 );
 

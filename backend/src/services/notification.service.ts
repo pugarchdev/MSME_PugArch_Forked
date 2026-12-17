@@ -5,6 +5,7 @@ import { env, getPublicPortalUrl } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { smsService, type SmsPurpose } from './sms.service.js';
 import { buildGovernmentGradeEmailHtml, ensurePublicUrl, formatIstDateTime, type TableRow } from './email-template.builder.js';
+import { voiceHubService } from './voice-hub.service.js';
 
 const db = prisma as any;
 
@@ -224,7 +225,14 @@ export const notificationService = {
       const isPrivateVisibility = procurement.visibility === 'PRIVATE' || procurement.visibility === 'LIMITED' || procurement.visibility === 'INVITED_SELLERS_ONLY';
       const isInvitedSelectedPool = isLimitedMethod || isSelectedStrategy || isPrivateVisibility;
 
-      let targetUsers: Array<{ id: number; email?: string | null; role?: string }> = [];
+      let targetUsers: Array<{
+        id: number;
+        name?: string | null;
+        email?: string | null;
+        mobile?: string | null;
+        mobileVerified?: boolean | null;
+        role?: string;
+      }> = [];
       let isInvitation = false;
       let isCategoryMatched = false;
 
@@ -281,7 +289,7 @@ export const notificationService = {
                 ...(invitedUserIds.length ? [{ id: { in: invitedUserIds } }] : [])
               ]
             },
-            select: { id: true, email: true, role: true }
+            select: { id: true, name: true, email: true, mobile: true, mobileVerified: true, role: true }
           });
         }
 
@@ -364,7 +372,7 @@ export const notificationService = {
               accountStatus: { not: 'BLOCKED' as any },
               OR: userConditions
             },
-            select: { id: true, email: true, role: true }
+            select: { id: true, name: true, email: true, mobile: true, mobileVerified: true, role: true }
           });
         }
 
@@ -379,7 +387,7 @@ export const notificationService = {
             role: { in: ['seller', 'shg'] as any },
             accountStatus: { not: 'BLOCKED' as any }
           },
-          select: { id: true, email: true, role: true }
+          select: { id: true, name: true, email: true, mobile: true, mobileVerified: true, role: true }
         });
       }
 
@@ -479,6 +487,18 @@ export const notificationService = {
       await Promise.allSettled(
         targetUsers.map(user => this.notifyUser(user.id, notifyOpts, ['in_app', 'email']))
       );
+
+      // Dispatch Voice Hub calls for targeted procurements (LIMITED / INVITED / CATEGORY)
+      void voiceHubService.dispatchProcurementVoiceCalls(procurement, targetUsers, {
+        targetRedirect,
+        orgStr,
+        methodStr,
+        numStr,
+        cleanTitle,
+        isInvitation,
+        isCategoryMatched,
+        isUpdate
+      });
     } catch (error) {
       logger.warn({ error, procurementId: procurement.id }, 'Failed to notify sellers and SHGs of published procurement');
     }

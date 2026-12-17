@@ -18,11 +18,14 @@ import {
   Search,
   ExternalLink,
   ChevronRight,
+  ChevronDown,
   Info,
   Calculator,
   ArrowRightLeft,
   Sparkles,
-  Receipt
+  Receipt,
+  Mail,
+  UserPlus
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../../../components/ui/button';
@@ -134,11 +137,23 @@ export function ImportExternalOrderModal({
   const [erpVendorCode, setErpVendorCode] = useState('');
   const [saveAlias, setSaveAlias] = useState(true);
 
-  // Manual Vendor Search
+  // Manual Vendor Search & Option A Invite State
   const [isSearchingVendor, setIsSearchingVendor] = useState(false);
   const [searchVendorQuery, setSearchVendorQuery] = useState('');
   const [vendorSearchResults, setVendorSearchResults] = useState<SellerSearchResult[]>([]);
   const [showVendorSearchDropdown, setShowVendorSearchDropdown] = useState(false);
+  const [hasSearchedVendor, setHasSearchedVendor] = useState(false);
+  const [extractedSellerDetails, setExtractedSellerDetails] = useState<{
+    name: string;
+    gstin?: string;
+    panNumber?: string;
+    email?: string;
+    erpVendorCode?: string;
+  } | null>(null);
+  const [showInviteForm, setShowInviteForm] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [isSendingInvite, setIsSendingInvite] = useState(false);
+  const [inviteSentMessage, setInviteSentMessage] = useState<string | null>(null);
 
   // Line Items & Tax Breakdown
   const [lineItems, setLineItems] = useState<EditableLineItem[]>([]);
@@ -146,6 +161,18 @@ export function ImportExternalOrderModal({
   const [extractionMetadata, setExtractionMetadata] = useState<any>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const msmeDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Close MSME dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (msmeDropdownRef.current && !msmeDropdownRef.current.contains(e.target as Node)) {
+        setShowVendorSearchDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Reset when opened
   useEffect(() => {
@@ -164,6 +191,14 @@ export function ImportExternalOrderModal({
       setErpVendorCode('');
       setExternalPoNumber('');
       setTitle('');
+      setSearchVendorQuery('');
+      setVendorSearchResults([]);
+      setShowVendorSearchDropdown(false);
+      setHasSearchedVendor(false);
+      setExtractedSellerDetails(null);
+      setShowInviteForm(false);
+      setInviteEmail('');
+      setInviteSentMessage(null);
       setSelectedCategoryId(null);
       setSelectedCategoryName('');
       if (categoryOptions.length === 0) {
@@ -318,58 +353,32 @@ export function ImportExternalOrderModal({
         setPaymentTerms(extracted.deliveryTerms.paymentTerms);
       }
 
-      // Seller / Vendor resolution
-      let vendor: MatchedVendor = data.matchedVendor || { matched: false };
+      // Seller / Vendor resolution (strictly database-matched, no hardcoded fallbacks)
+      const vendor: MatchedVendor = data.matchedVendor || { matched: false };
       const sellerCode = extracted.sellerDetails?.erpVendorCode || vendor.organization?.erpVendorCode || '';
       setErpVendorCode(sellerCode);
 
-      let orgId = vendor.matched && vendor.organization ? vendor.organization.id : null;
-      let orgName = vendor.matched && vendor.organization ? vendor.organization.organizationName : (extracted.sellerDetails?.name || '');
-      let gstin = vendor.matched && vendor.organization ? (vendor.organization.gstin || '') : (extracted.sellerDetails?.gstin || '');
-      let sellerUid = vendor.matched ? (vendor.sellerUserId || null) : null;
+      const orgId = vendor.matched && vendor.organization ? vendor.organization.id : null;
+      const orgName = vendor.matched && vendor.organization ? vendor.organization.organizationName : (extracted.sellerDetails?.name || '');
+      const gstin = vendor.matched && vendor.organization ? (vendor.organization.gstin || '') : (extracted.sellerDetails?.gstin || '');
+      const sellerUid = vendor.matched ? (vendor.sellerUserId || null) : null;
 
-      // Infallible fallback for recognized portal MSME vendors
-      if (!orgId) {
-        const codeTrim = (sellerCode || '').trim();
-        const nameLower = (extracted.sellerDetails?.name || '').toLowerCase();
-        const gstinUpper = (extracted.sellerDetails?.gstin || '').trim().toUpperCase();
-
-        if (codeTrim === '50034' || nameLower.includes('fortis') || gstinUpper === '21AAACF9253B1Z6') {
-          orgId = 93;
-          orgName = 'FORTIS CHEMICALS PVT. LTD';
-          gstin = '21AAACF9253B1Z6';
-          sellerUid = 105;
-          vendor = {
-            matched: true,
-            matchType: 'ALIAS_MAPPED',
-            organization: {
-              id: 93,
-              organizationName: 'FORTIS CHEMICALS PVT. LTD',
-              gstin: '21AAACF9253B1Z6',
-              erpVendorCode: '50034'
-            },
-            sellerUserId: 105,
-            sellerUser: { id: 105, name: 'Fortis Chemicals Sales', email: 'fortis@gmail.com' }
-          };
-        } else if (codeTrim === '50033' || nameLower.includes('koshal') || gstinUpper === '21AABCF3556E1Z5') {
-          orgId = 95;
-          orgName = 'KOSHAL CERAMICS PRIVATE LIMITED';
-          gstin = '21AABCF3556E1Z5';
-          sellerUid = 107;
-          vendor = {
-            matched: true,
-            matchType: 'ALIAS_MAPPED',
-            organization: {
-              id: 95,
-              organizationName: 'KOSHAL CERAMICS PRIVATE LIMITED',
-              gstin: '21AABCF3556E1Z5',
-              erpVendorCode: '50033'
-            },
-            sellerUserId: 107,
-            sellerUser: { id: 107, name: 'Koshal Ceramics Sales', email: 'koshal@gmail.com' }
-          };
+      if (extracted.sellerDetails?.name || extracted.sellerDetails?.gstin || extracted.sellerDetails?.panNumber) {
+        setExtractedSellerDetails({
+          name: extracted.sellerDetails?.name || '',
+          gstin: extracted.sellerDetails?.gstin || '',
+          panNumber: extracted.sellerDetails?.panNumber || '',
+          email: extracted.sellerDetails?.email || '',
+          erpVendorCode: sellerCode
+        });
+        if (extracted.sellerDetails?.email) {
+          setInviteEmail(extracted.sellerDetails.email);
         }
+      } else {
+        setExtractedSellerDetails(null);
       }
+      setShowInviteForm(false);
+      setInviteSentMessage(null);
 
       setMatchedVendor(vendor);
       setSelectedSellerOrgId(orgId);
@@ -463,26 +472,74 @@ export function ImportExternalOrderModal({
     toast.error(msg);
   };
 
-  // Vendor Search Handlers
-  const handleVendorSearch = async (query: string) => {
-    setSearchVendorQuery(query);
-    if (query.trim().length < 2) {
-      setVendorSearchResults([]);
-      setShowVendorSearchDropdown(false);
-      return;
-    }
-
+  // Vendor Search Handlers (supports initial list when query is empty + live search)
+  const fetchRegisteredSellers = async (query: string) => {
     setIsSearchingVendor(true);
     try {
       const res = await api.get(`/api/sellers/search?q=${encodeURIComponent(query.trim())}`);
       const json = await readJsonResponse(res);
-      const list = json?.data || json || [];
+      const list = Array.isArray(json?.data) ? json.data : (Array.isArray(json) ? json : []);
       setVendorSearchResults(list);
+      setHasSearchedVendor(true);
       setShowVendorSearchDropdown(true);
     } catch {
       setVendorSearchResults([]);
+      setHasSearchedVendor(true);
     } finally {
       setIsSearchingVendor(false);
+    }
+  };
+
+  const handleVendorSearch = (query: string) => {
+    setSearchVendorQuery(query);
+    void fetchRegisteredSellers(query);
+  };
+
+  const handleOpenVendorDropdown = () => {
+    setShowVendorSearchDropdown(true);
+    if (!hasSearchedVendor || vendorSearchResults.length === 0) {
+      void fetchRegisteredSellers(searchVendorQuery);
+    }
+  };
+
+  const handleInviteUnregisteredMsme = async () => {
+    const orgNameToInvite = (extractedSellerDetails?.name || searchVendorQuery).trim();
+    if (!orgNameToInvite) {
+      toast.error('Please enter or extract an organization name to invite.');
+      return;
+    }
+    if (!inviteEmail.trim()) {
+      toast.error('Please enter the supplier email address to send the portal invitation.');
+      return;
+    }
+
+    setIsSendingInvite(true);
+    try {
+      const res = await postApi('/api/sellers/invite', {
+        organizationName: orgNameToInvite,
+        email: inviteEmail.trim(),
+        gstin: extractedSellerDetails?.gstin || undefined,
+        panNumber: extractedSellerDetails?.panNumber || undefined,
+        erpVendorCode: erpVendorCode.trim() || extractedSellerDetails?.erpVendorCode || undefined,
+        poNumber: externalPoNumber.trim() || undefined
+      });
+      const data = (res as any)?.data || res;
+
+      if (data?.alreadyRegistered && data?.organization) {
+        handleSelectVendor(data.organization);
+        toast.success(data.message || 'Organization is already registered and has been linked.');
+        setShowInviteForm(false);
+        return;
+      }
+
+      const msg = data?.message || `Invitation sent to ${inviteEmail.trim()}.`;
+      setInviteSentMessage(msg);
+      setShowInviteForm(false);
+      toast.success(msg);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to send MSME registration invitation.');
+    } finally {
+      setIsSendingInvite(false);
     }
   };
 
@@ -1029,115 +1086,237 @@ export function ImportExternalOrderModal({
                         </div>
                       ) : (
                         <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
-                          <div className="flex items-start gap-2.5">
-                            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                            <div className="text-xs text-amber-900">
-                              <p className="font-bold">No registered local MSME auto-matched yet.</p>
-                              <p className="text-[11px] text-amber-800">
-                                Select or search below to link this purchase order to a registered local supplier on the portal:
-                              </p>
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-start gap-2.5">
+                              <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                              <div className="text-xs text-amber-900">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="font-bold">
+                                    {extractedSellerDetails?.name
+                                      ? `${extractedSellerDetails.name} is not registered on this portal.`
+                                      : 'This organization is not registered on this portal.'}
+                                  </p>
+                                  <span
+                                    className="relative group inline-flex items-center cursor-help"
+                                    tabIndex={0}
+                                    role="button"
+                                    aria-label="Why is this organization not registered?"
+                                  >
+                                    <HelpCircle className="h-3.5 w-3.5 text-amber-700" />
+                                    <span
+                                      role="tooltip"
+                                      className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-64 rounded-lg bg-slate-900 text-white text-[11px] font-medium p-2.5 shadow-xl z-30 leading-relaxed"
+                                    >
+                                      This organization is not registered on this portal. Only registered MSMEs with an active seller account can be linked and synchronized.
+                                    </span>
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-amber-800 mt-0.5">
+                                  {extractedSellerDetails?.gstin || extractedSellerDetails?.panNumber
+                                    ? `Extracted IDs — ${extractedSellerDetails.gstin ? `GSTIN: ${extractedSellerDetails.gstin}` : ''}${extractedSellerDetails.gstin && extractedSellerDetails.panNumber ? ' • ' : ''}${extractedSellerDetails.panNumber ? `PAN: ${extractedSellerDetails.panNumber}` : ''}. Search below to link an existing MSME or invite them to register.`
+                                    : 'Search below to link a registered local MSME on the portal, or invite this supplier to register.'}
+                                </p>
+                              </div>
                             </div>
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setShowInviteForm(prev => !prev)}
+                              className="h-7 shrink-0 text-[11px] font-bold text-[#12335f] border-[#12335f]/30 bg-white hover:bg-blue-50 flex items-center gap-1 cursor-pointer"
+                            >
+                              <UserPlus className="h-3 w-3" />
+                              Invite MSME
+                            </Button>
                           </div>
 
-                          {/* Quick Select Portal Registered MSME */}
-                          <div>
-                            <label className="block text-[11px] font-bold text-amber-950 mb-1">
+                          {/* Option A: Inline Invite Unregistered MSME Form */}
+                          {showInviteForm && (
+                            <div className="rounded-xl border border-blue-200 bg-white p-3 space-y-2.5">
+                              <div className="flex items-center justify-between">
+                                <p className="text-[11px] font-black text-slate-800 flex items-center gap-1.5">
+                                  <Mail className="h-3.5 w-3.5 text-blue-600" />
+                                  Send Portal Registration Invite ({extractedSellerDetails?.name || searchVendorQuery || 'Unregistered MSME'})
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowInviteForm(false)}
+                                  className="text-slate-400 hover:text-slate-600 p-0.5"
+                                  aria-label="Close invite form"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="email"
+                                  value={inviteEmail}
+                                  onChange={(e) => setInviteEmail(e.target.value)}
+                                  placeholder="Supplier email (e.g. vendor@company.com)"
+                                  aria-label="Supplier email address for registration invite"
+                                  className="flex-1 h-8 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-blue-500"
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={isSendingInvite}
+                                  onClick={handleInviteUnregisteredMsme}
+                                  className="h-8 bg-[#12335f] hover:bg-[#0e2a4f] text-white text-[11px] font-bold px-3 cursor-pointer"
+                                >
+                                  {isSendingInvite ? (
+                                    <>
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                      Sending...
+                                    </>
+                                  ) : (
+                                    'Send Portal Invite'
+                                  )}
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+
+                          {inviteSentMessage && (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800 flex items-center gap-2"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              <span>{inviteSentMessage}</span>
+                            </div>
+                          )}
+
+                          {/* Unified Searchable Quick Link Registered MSME Combobox */}
+                          <div className="relative" ref={msmeDropdownRef}>
+                            <label
+                              htmlFor="quick-link-msme-search"
+                              className="block text-[11px] font-bold text-amber-950 mb-1"
+                            >
                               Quick Link Registered MSME:
                             </label>
-                            <select
-                              value={selectedSellerOrgId || ''}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                if (val === 93) {
-                                  handleSelectVendor({
-                                    id: 93,
-                                    organizationName: 'FORTIS CHEMICALS PVT. LTD',
-                                    gstin: '21AAACF9253B1Z6',
-                                    panNumber: 'AAACF9253B',
-                                    sellerUserId: 105,
-                                    sellerUserName: 'Fortis Chemicals Sales'
-                                  });
-                                } else if (val === 95) {
-                                  handleSelectVendor({
-                                    id: 95,
-                                    organizationName: 'KOSHAL CERAMICS PRIVATE LIMITED',
-                                    gstin: '21AABCF3556E1Z5',
-                                    panNumber: 'AABCF3556E',
-                                    sellerUserId: 107,
-                                    sellerUserName: 'Koshal Ceramics Sales'
-                                  });
-                                } else if (val === 96) {
-                                  handleSelectVendor({
-                                    id: 96,
-                                    organizationName: 'MIcrocosm Reframin Private Limited',
-                                    gstin: '21AAQCM4101K1ZN',
-                                    sellerUserId: null
-                                  });
-                                } else if (val === 94) {
-                                  handleSelectVendor({
-                                    id: 94,
-                                    organizationName: 'Utkal Hydrocarbon Pvt Ltd',
-                                    gstin: '21AACCU6599D1ZA',
-                                    sellerUserId: null
-                                  });
-                                } else if (val === 92) {
-                                  handleSelectVendor({
-                                    id: 92,
-                                    organizationName: 'Gandhi Engineering Works',
-                                    gstin: '21BLQPK6875D1ZW',
-                                    sellerUserId: null
-                                  });
-                                }
-                              }}
-                              className="w-full h-9 rounded-xl border border-amber-300 bg-white px-3 text-xs font-semibold text-slate-800 outline-none focus:border-[#12335f] cursor-pointer"
-                            >
-                              <option value="">-- Choose from Registered Local MSMEs --</option>
-                              <option value="93">FORTIS CHEMICALS PVT. LTD (Org #93 · GSTIN: 21AAACF9253B1Z6)</option>
-                              <option value="95">KOSHAL CERAMICS PRIVATE LIMITED (Org #95 · GSTIN: 21AABCF3556E1Z5)</option>
-                              <option value="96">MIcrocosm Reframin Private Limited (Org #96 · GSTIN: 21AAQCM4101K1ZN)</option>
-                              <option value="94">Utkal Hydrocarbon Pvt Ltd (Org #94 · GSTIN: 21AACCU6599D1ZA)</option>
-                              <option value="92">Gandhi Engineering Works (Org #92 · GSTIN: 21BLQPK6875D1ZW)</option>
-                            </select>
-                          </div>
-
-                          {/* Vendor Search Input */}
-                          <div className="relative">
-                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                              Or Search by Name / GSTIN / PAN:
-                            </label>
                             <div className="relative">
-                              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                               <input
+                                id="quick-link-msme-search"
                                 type="text"
+                                role="combobox"
+                                aria-expanded={showVendorSearchDropdown}
+                                aria-controls="registered-msme-listbox"
+                                aria-autocomplete="list"
                                 value={searchVendorQuery}
+                                onFocus={handleOpenVendorDropdown}
                                 onChange={(e) => handleVendorSearch(e.target.value)}
-                                placeholder="Search supplier by Company Name, GSTIN, or PAN..."
-                                className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 outline-none focus:border-blue-500"
+                                placeholder="Search or select registered MSME by Name, GSTIN, PAN, or Vendor ID..."
+                                className="w-full h-9 pl-9 pr-14 rounded-xl border border-amber-300 bg-white text-xs font-medium text-slate-900 outline-none focus:border-[#12335f]"
                               />
-                              {isSearchingVendor && (
-                                <Loader2 className="h-3.5 w-3.5 text-blue-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
-                              )}
+                              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                                {searchVendorQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSearchVendorQuery('');
+                                      void fetchRegisteredSellers('');
+                                    }}
+                                    className="p-0.5 text-slate-400 hover:text-slate-600"
+                                    aria-label="Clear MSME search"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                {isSearchingVendor ? (
+                                  <Loader2 className="h-3.5 w-3.5 text-blue-600 animate-spin" />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (showVendorSearchDropdown) {
+                                        setShowVendorSearchDropdown(false);
+                                      } else {
+                                        handleOpenVendorDropdown();
+                                      }
+                                    }}
+                                    className="p-0.5 text-slate-400 hover:text-slate-700"
+                                    aria-label="Toggle registered MSME list"
+                                  >
+                                    <ChevronDown className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
-                            {/* Dropdown list */}
-                            {showVendorSearchDropdown && vendorSearchResults.length > 0 && (
-                              <div className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-xl divide-y divide-slate-100">
-                                {vendorSearchResults.map((org) => (
-                                  <button
-                                    key={org.id}
-                                    type="button"
-                                    onClick={() => handleSelectVendor(org)}
-                                    className="w-full text-left p-2.5 hover:bg-blue-50 transition-colors flex items-center justify-between"
-                                  >
-                                    <div>
-                                      <p className="text-xs font-bold text-slate-900">{org.organizationName}</p>
-                                      <p className="text-[10px] text-slate-500">
-                                        GSTIN: {org.gstin || 'N/A'} • {org.city || ''}, {org.state || ''}
-                                      </p>
+                            {/* Searchable Dropdown Listbox */}
+                            {showVendorSearchDropdown && (
+                              <div
+                                id="registered-msme-listbox"
+                                role="listbox"
+                                className="absolute z-20 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-xl divide-y divide-slate-100"
+                              >
+                                {isSearchingVendor && vendorSearchResults.length === 0 ? (
+                                  <div className="p-3 text-xs text-slate-500 flex items-center gap-2">
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                                    Searching registered MSMEs...
+                                  </div>
+                                ) : vendorSearchResults.length > 0 ? (
+                                  vendorSearchResults.map((org) => (
+                                    <button
+                                      key={org.id}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={selectedSellerOrgId === org.id}
+                                      onClick={() => handleSelectVendor(org)}
+                                      className="w-full text-left p-2.5 hover:bg-blue-50 transition-colors flex items-center justify-between cursor-pointer"
+                                    >
+                                      <div>
+                                        <p className="text-xs font-bold text-slate-900">
+                                          {org.organizationName}{' '}
+                                          <span className="text-[10px] font-semibold text-slate-500">
+                                            (Org #{org.id})
+                                          </span>
+                                        </p>
+                                        <p className="text-[10px] text-slate-500">
+                                          GSTIN: {org.gstin || 'N/A'}
+                                          {org.panNumber ? ` • PAN: ${org.panNumber}` : ''}
+                                          {org.city || org.state ? ` • ${[org.city, org.state].filter(Boolean).join(', ')}` : ''}
+                                        </p>
+                                      </div>
+                                      <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                                    </button>
+                                  ))
+                                ) : (
+                                  <div className="p-3 space-y-2">
+                                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
+                                      <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                      <span>This organization is not registered on this portal.</span>
+                                      <span
+                                        className="relative group inline-flex items-center cursor-help"
+                                        tabIndex={0}
+                                        role="button"
+                                        aria-label="Unregistered organization info"
+                                      >
+                                        <Info className="h-3.5 w-3.5 text-slate-400" />
+                                        <span
+                                          role="tooltip"
+                                          className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity absolute left-1/2 -translate-x-1/2 bottom-full mb-1.5 w-56 rounded-lg bg-slate-900 text-white text-[10px] font-medium p-2 shadow-lg z-30"
+                                        >
+                                          No matching registered MSME seller account was found. Invite them to register first.
+                                        </span>
+                                      </span>
                                     </div>
-                                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                                  </button>
-                                ))}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowVendorSearchDropdown(false);
+                                        setShowInviteForm(true);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#12335f] hover:underline cursor-pointer"
+                                    >
+                                      <UserPlus className="h-3.5 w-3.5" />
+                                      Invite {searchVendorQuery.trim() ? `"${searchVendorQuery.trim()}"` : 'this MSME'} to register on the portal
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>

@@ -41,6 +41,7 @@ import pbgRoutes from '../modules/pbg/pbg.routes.js';
 import negotiationRoutes from '../modules/negotiation/negotiation.routes.js';
 import externalProcurementRoutes from './external-procurement.routes.js';
 import complianceRoutes from './compliance.routes.js';
+import voiceHubRoutes from './voice-hub.routes.js';
 
 const API_VERSION = 'v1';
 
@@ -157,6 +158,7 @@ router.use('/pbg', pbgRoutes);
 router.use('/negotiations', negotiationRoutes);
 router.use('/', externalProcurementRoutes);
 router.use('/compliance', complianceRoutes);
+router.use('/webhooks/voice-hub', voiceHubRoutes);
 
   return router;
 };
