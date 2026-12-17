@@ -15,6 +15,7 @@ export interface ExtractedSellerDetails {
   name?: string;
   gstin?: string;
   pan?: string;
+  email?: string;
   udyamNumber?: string;
   address?: string;
   erpVendorCode?: string;
@@ -92,6 +93,7 @@ Analyze the attached document (PDF or image) and extract all procurement informa
     "name": string or null,
     "gstin": string or null,
     "pan": string or null,
+    "email": string or null,
     "udyamNumber": string or null,
     "address": string or null,
     "erpVendorCode": string or null (e.g. SAP Vendor Code / LIFNR like '1004523' or GeM Seller ID)
@@ -132,10 +134,11 @@ Rules:
 3. For SAP Ariba or SAP S/4HANA POs, look for 10-digit PO numbers (typically starting with 45 or 42) and Vendor Code (LIFNR).
 4. Always extract the complete PO / Order Reference Number into "poNumber".
 5. For line items, "totalAmount" must strictly represent the line total inclusive of taxes: (quantity * unitPrice) * (1 + taxRate/100). If the PDF table only lists pre-tax subtotal in that column, calculate and output the tax-inclusive line total.
-6. Extract the 4-digit to 8-digit HSN or SAC code for each line item whenever available (e.g. 4819 for corrugated boxes).
-7. For deliveryAddress (Consignee / Delivery Address), extract the complete recipient address specified under "Recipient Details" / Consignee / Ship To header (e.g. "TRL KROSAKI REFRACTORIES LIMITED, Belpahar, Dist: Jharsuguda, Tahasil: Lakhanpur - 768218, Odisha, India"). Do NOT use internal store terms like "Raw Material Stores".
-8. Numbers must be numeric floats/integers, not formatted strings (e.g. 125000.50, not "1,25,000.50").
-9. Return ONLY valid JSON, without Markdown backticks or commentary.
+6. Extract the 4-digit to 8-digit HSN or SAC code for each line item whenever available (e.g. 4819 for corrugated boxes, or 998333 for machining services). In SAP Work Orders with columns like "Service Code / $ SAC Code", the SAC code is often prefixed with "$" (e.g. "$ 998333")—extract the digits (e.g. "998333") into hsnCode, not the internal Service Code.
+7. Extract "documentDate" from the PO/Work Order Date (e.g. "Dt :", "PO Date", "Order Date"), NOT from "Print Date". Extract "expectedDeliveryDate" from "Dlv. Date", "Delivery Dt.", or "Delivery Schedule" when a specific date is present.
+8. For deliveryAddress (Consignee / Delivery Address), extract the complete recipient address specified under "Recipient Details" / Consignee / Ship To header (e.g. "TRL KROSAKI REFRACTORIES LIMITED, Belpahar, Dist: Jharsuguda, Tahasil: Lakhanpur - 768218, Odisha, India"). Do NOT use internal store terms like "Raw Material Stores".
+9. Numbers must be numeric floats/integers, not formatted strings (e.g. 125000.50, not "1,25,000.50").
+10. Return ONLY valid JSON, without Markdown backticks or commentary.
 `;
 
 /**
@@ -250,10 +253,12 @@ function extractHeuristicsFromText(text: string): ExtractedDocumentData {
   const buyerName = buyerMatch ? buyerMatch[1].trim() : (buyerGstin === '21AAACT6494Q1ZS' ? 'TRL KROSAKI REFRACTORIES LIMITED' : undefined);
   const sellerPan = sellerGstin && sellerGstin.length === 15 ? sellerGstin.slice(2, 12) : undefined;
   const buyerPan = buyerGstin && buyerGstin.length === 15 ? buyerGstin.slice(2, 12) : undefined;
+  const sellerEmailMatch = text.match(/(?:E-?Mail|Email)\s*:\s*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i);
+  const sellerEmail = sellerEmailMatch ? sellerEmailMatch[1].trim() : undefined;
 
-  // Date heuristics
+  // Date heuristics (prefer explicit Order/WO Dt. over Print Date)
   let docDate: string | undefined = undefined;
-  const dateMatch = text.match(/Date\s*:\s*(?:[0-9]{8,12}\s+)?([0-9]{2}[./-][0-9]{2}[./-][0-9]{4})/i) ||
+  const dateMatch = text.match(/(?:W\.?O\.?\s*Dt\.?|P\.?O\.?\s*Dt\.?|Order\s*Date|(?<!Print\s)Date|(?<!Dlv\.\s)(?<!Delivery\s)Dt\.?)\s*:\s*(?:[0-9]{8,12}\s+)?([0-9]{2}[./-][0-9]{2}[./-][0-9]{4})/i) ||
                     text.match(/\b([0-9]{2}[./-][0-9]{2}[./-][0-9]{4})\b/);
   if (dateMatch) {
     const raw = dateMatch[1].replace(/[./]/g, '-');
@@ -286,9 +291,9 @@ function extractHeuristicsFromText(text: string): ExtractedDocumentData {
   const generalConsigneeMatch = text.match(/(?:Consignee\s*Address|Delivery\s*Address|Ship\s*To)[\s:-]*([A-Za-z0-9\s.,&'()-]+?)(?:\.\s*Delivery|GSTIN|PAN|Date|Place)/i);
   const deliveryAddress = recipientAddress || (generalConsigneeMatch ? generalConsigneeMatch[1].trim() : undefined);
 
-  // Expected delivery date heuristics (e.g. DELIVERY SCHEDULE 31.03.2028 or Delivery Dt. 27.09.2027)
+  // Expected delivery date heuristics (e.g. DELIVERY SCHEDULE 31.03.2028, Delivery Dt. 27.09.2027, or Dlv. Date 15.12.2026)
   let expectedDeliveryDate: string | undefined = undefined;
-  const delivMatch = text.match(/(?:DELIVERY\s*SCHEDULE|Delivery\s*Dt\.?|valid\s*up\s*to|Validity\s*-\s*[0-9./-]+\s*to)[\s:]*([0-9]{2}[./-][0-9]{2}[./-][0-9]{4})/i) ||
+  const delivMatch = text.match(/(?:DELIVERY\s*SCHEDULE|Delivery\s*Dt\.?|Delivery\s*Date|Dlv\.?\s*Date|Dlv\.?\s*Dt\.?|valid\s*up\s*to|Validity\s*-\s*[0-9./-]+\s*to)[\s:]*([0-9]{2}[./-][0-9]{2}[./-][0-9]{4})/i) ||
                      text.match(/([0-9]{2}[./-][0-9]{2}[./-][0-9]{4})\s+(?:Novalac|Liquid|Resin|SAC|CGST)/i);
   if (delivMatch) {
     const raw = delivMatch[1].replace(/[./]/g, '-');
@@ -303,8 +308,9 @@ function extractHeuristicsFromText(text: string): ExtractedDocumentData {
   // Line items extraction
   const lineItems: ExtractedLineItem[] = [];
 
-  // Global HSN / SAC match across document text
-  const docHsnMatch = text.match(/(?:HSN\s*(?:NO|CODE)?|SAC\s*(?:NO|CODE)?)[\s:.-]*([0-9]{4,8})/i);
+  // Global HSN / SAC match across document text (also handles SAP Work Order "$ 998333" SAC format)
+  const docHsnMatch = text.match(/(?:HSN\s*(?:NO|CODE)?|SAC\s*(?:NO|CODE)?)[\s:.$#-]*([0-9]{4,8})/i) ||
+                      text.match(/\$\s*([0-9]{6})\b/);
   const detectedDocHsn = docHsnMatch ? docHsnMatch[1] : undefined;
 
   // 1. PO multi-item regex pattern
@@ -449,6 +455,7 @@ function extractHeuristicsFromText(text: string): ExtractedDocumentData {
       name: vendorName,
       gstin: sellerGstin,
       pan: sellerPan,
+      email: sellerEmail,
       erpVendorCode
     },
     lineItems,

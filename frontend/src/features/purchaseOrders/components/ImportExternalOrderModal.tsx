@@ -363,16 +363,22 @@ export function ImportExternalOrderModal({
       const gstin = vendor.matched && vendor.organization ? (vendor.organization.gstin || '') : (extracted.sellerDetails?.gstin || '');
       const sellerUid = vendor.matched ? (vendor.sellerUserId || null) : null;
 
-      if (extracted.sellerDetails?.name || extracted.sellerDetails?.gstin || extracted.sellerDetails?.panNumber) {
+      const extractedPan =
+        extracted.sellerDetails?.pan ||
+        extracted.sellerDetails?.panNumber ||
+        (gstin && gstin.length === 15 ? gstin.slice(2, 12) : '');
+      const extractedEmail = extracted.sellerDetails?.email || '';
+
+      if (extracted.sellerDetails?.name || gstin || extractedPan || extractedEmail) {
         setExtractedSellerDetails({
           name: extracted.sellerDetails?.name || '',
-          gstin: extracted.sellerDetails?.gstin || '',
-          panNumber: extracted.sellerDetails?.panNumber || '',
-          email: extracted.sellerDetails?.email || '',
+          gstin: gstin || '',
+          panNumber: extractedPan,
+          email: extractedEmail,
           erpVendorCode: sellerCode
         });
-        if (extracted.sellerDetails?.email) {
-          setInviteEmail(extracted.sellerDetails.email);
+        if (extractedEmail) {
+          setInviteEmail(extractedEmail);
         }
       } else {
         setExtractedSellerDetails(null);
@@ -1123,7 +1129,12 @@ export function ImportExternalOrderModal({
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={() => setShowInviteForm(prev => !prev)}
+                              onClick={() => {
+                                if (!inviteEmail && extractedSellerDetails?.email) {
+                                  setInviteEmail(extractedSellerDetails.email);
+                                }
+                                setShowInviteForm(prev => !prev);
+                              }}
                               className="h-7 shrink-0 text-[11px] font-bold text-[#12335f] border-[#12335f]/30 bg-white hover:bg-blue-50 flex items-center gap-1 cursor-pointer"
                             >
                               <UserPlus className="h-3 w-3" />

@@ -231,6 +231,7 @@ router.post(
   authenticate,
   upload.single('file'),
   wrap(async (req: AuthRequest & { file?: Express.Multer.File }, res) => {
+    res.locals.allowBusinessTaxIds = true;
     if (!req.file) {
       throw new ApiError(400, 'Document file (PDF or image) is required', 'FILE_REQUIRED');
     }
